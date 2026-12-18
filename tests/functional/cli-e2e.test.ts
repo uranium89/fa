@@ -114,7 +114,10 @@ describe("fa CLI end-to-end, skill discovery & auth regression (Functional #3 + 
       "astack",
       "codebase-truth",
       "design-patterns",
+      "devsecops",
+      "gitops",
       "grill-me",
+      "hallmark",
       "test-confidence",
       "test-types",
     ]);

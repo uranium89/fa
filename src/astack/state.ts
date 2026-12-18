@@ -1,4 +1,9 @@
 import { isAbsolute, relative, resolve } from "node:path";
+import {
+  evaluateGitOpsDevSecOpsPolicy,
+  formatWorkspaceSecuritySummary,
+  type WorkspaceSecurityContext,
+} from "./gitops-devsecops.js";
 
 export type AstackScope = "full" | "small" | "qa";
 
@@ -36,6 +41,7 @@ export interface ContractGate {
 export interface DesignGate {
   dataShapes: string;
   patternRecord: string;
+  securityReview?: string;
   skippedReason?: string;
   recordedAt: string;
 }
@@ -51,6 +57,8 @@ export interface VerifyGate {
   fullSuiteResult: string;
   artifactCommand: string;
   artifactResult: string;
+  securityCheckCommand?: string;
+  securityCheckResult?: string;
   diffReviewed: boolean;
   recordedAt: string;
 }
@@ -247,9 +255,20 @@ export function evaluateToolCallPolicy(
   toolName: string,
   input: Record<string, unknown>,
   cwd: string,
+  workspaceContext?: WorkspaceSecurityContext,
 ): ToolCallPolicyDecision {
+  const secDecision = evaluateGitOpsDevSecOpsPolicy(toolName, input, cwd, workspaceContext);
+  if (!secDecision.allowed) {
+    return secDecision;
+  }
+
   if (toolName !== "edit" && toolName !== "write") {
-    return { allowed: true };
+    return secDecision;
+  }
+
+  const warnings: string[] = [];
+  if (secDecision.warning) {
+    warnings.push(secDecision.warning);
   }
 
   const rawPath = typeof input.path === "string" ? input.path : "";
@@ -282,7 +301,7 @@ export function evaluateToolCallPolicy(
 
     if (state.phase === "contract") {
       if (targetKind === "test" || targetKind === "test_plan") {
-        return { allowed: true };
+        return warnings.length > 0 ? { allowed: true, warning: warnings.join(" ") } : { allowed: true };
       }
       return {
         allowed: false,
@@ -299,25 +318,17 @@ export function evaluateToolCallPolicy(
       };
     }
 
-    return { allowed: true };
+    return warnings.length > 0 ? { allowed: true, warning: warnings.join(" ") } : { allowed: true };
   }
 
   // Hybrid (non-strict) mode: emit actionable warnings when prerequisite gates are skipped
   if (state.scope === "qa") {
-    return {
-      allowed: true,
-      warning: `astack warning: modifying "${rawPath}" while scope is "qa". Consider /scope small or full.`,
-    };
+    warnings.push(`astack warning: modifying "${rawPath}" while scope is "qa". Consider /scope small or full.`);
+  } else if (targetKind === "source" && !state.gates.contract) {
+    warnings.push(`astack warning: editing "${rawPath}" before recording the Contract gate (TEST_PLAN.md + failing check).`);
   }
 
-  if (targetKind === "source" && !state.gates.contract) {
-    return {
-      allowed: true,
-      warning: `astack warning: editing "${rawPath}" before recording the Contract gate (TEST_PLAN.md + failing check).`,
-    };
-  }
-
-  return { allowed: true };
+  return warnings.length > 0 ? { allowed: true, warning: warnings.join(" ") } : { allowed: true };
 }
 
 export interface SessionBranchEntry {
@@ -356,24 +367,36 @@ function isAstackState(value: unknown): value is AstackState {
   );
 }
 
-export function formatAstackPromptSection(state: AstackState): string {
+export function formatAstackPromptSection(
+  state: AstackState,
+  workspaceContext?: WorkspaceSecurityContext,
+): string {
   const phases = getAllowedPhases(state.scope);
   const completed = phases.filter((p) => Boolean(state.gates[p]));
   const modeLabel = state.strict ? "STRICT (edits gated)" : "HYBRID (soft warnings)";
 
-  return [
-    "Follow the astack workflow: make the smallest change the repository can prove correct.",
-    "Three rules:",
+  const lines = [
+    "Follow the astack workflow with a built-in GitOps process and DevSecOps mindset: make the smallest, secure, declarative change the repository can prove correct.",
+    "Core rules:",
     "1. Codebase is the source of truth (run code, read types/call sites; cite path:line or command).",
     "2. Every behavior claim ends with an executable check from TEST_PLAN.md / 20 test types.",
     "3. A design pattern is an answer to a named smell or force. No smell, no pattern.",
+    "4. GitOps process: keep infrastructure/CI/app changes declarative and PR-ready; prefer feature branches over direct edits on main/master; never force-push or run imperative cluster/IaC apply commands.",
+    "5. DevSecOps mindset: review threat surface, least privilege, and input boundaries in Design; never hardcode or log secrets/API keys; verify with secret/diff/dependency/IaC checks in Verify.",
     "",
     `Active state: scope=${state.scope}, phase=${state.phase}, mode=${modeLabel}`,
     `Phase loop for ${state.scope}: ${phases.join(" -> ")}`,
     `Recorded gates: ${completed.length > 0 ? completed.join(", ") : "none"}`,
-    "Use the `astack` tool to record each gate artifact and advance phases in order.",
-    "Never embed or log secrets/API keys into session entries, prompts, or TEST_PLAN.md.",
-  ].join("\n");
+  ];
+
+  if (workspaceContext) {
+    lines.push(`Workspace context: ${formatWorkspaceSecuritySummary(workspaceContext)}`);
+  }
+
+  lines.push("Use the `astack` tool to record each gate artifact (including `securityReview` in Design and `securityCheckCommand`/`securityCheckResult` in Verify) and advance phases in order.");
+  lines.push("Load `/skill:gitops` for GitOps/IaC workflows or `/skill:devsecops` for security checklists when relevant.");
+
+  return lines.join("\n");
 }
 
 export function formatAstackStatusBar(state: AstackState): string {

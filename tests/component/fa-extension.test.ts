@@ -113,6 +113,8 @@ describe("fa extension contract & UI hooks (Component + Contract + UI/UX)", () =
     expect(mock.commands.has("strict")).toBe(true);
     expect(mock.commands.has("scope")).toBe(true);
     expect(mock.commands.has("gate")).toBe(true);
+    expect(mock.commands.has("gitops")).toBe(true);
+    expect(mock.commands.has("hallmark")).toBe(true);
     expect(mock.providers.length).toBeGreaterThanOrEqual(1);
 
     const discoverHandlers = mock.handlers.get("resources_discover") ?? [];
@@ -148,6 +150,8 @@ describe("fa extension contract & UI hooks (Component + Contract + UI/UX)", () =
       await h(promptEvent, ctx);
     }
     expect(promptEvent.systemPromptOptions.sections.astack_workflow).toContain("frame -> recon -> contract");
+    expect(promptEvent.systemPromptOptions.sections.astack_workflow).toMatch(/GitOps/i);
+    expect(promptEvent.systemPromptOptions.sections.astack_workflow).toMatch(/DevSecOps/i);
   });
 
   it("blocks edit/write in strict mode until contract gate is met via tool_call", async () => {
@@ -217,6 +221,7 @@ describe("fa extension contract & UI hooks (Component + Contract + UI/UX)", () =
       action: "design",
       dataShapes: "type X = string",
       patternRecord: "no smell, no new abstraction",
+      securityReview: "validates string input at boundary; no secrets",
     });
     await exec({
       action: "build",
@@ -229,6 +234,8 @@ describe("fa extension contract & UI hooks (Component + Contract + UI/UX)", () =
       fullSuiteResult: "20 passing",
       artifactCommand: "node dist/cli.js --help",
       artifactResult: "exit 0",
+      securityCheckCommand: "git diff --check && pnpm audit",
+      securityCheckResult: "0 secrets, 0 critical advisories",
       diffReviewed: true,
     })) as { content: Array<{ text: string }> };
     expect(verified.content[0]?.text).toContain("Verify gate recorded");
@@ -247,7 +254,7 @@ describe("fa extension contract & UI hooks (Component + Contract + UI/UX)", () =
     await mock.commands.get("scope")!.handler("invalid", ctx);
     expect(notifications.length).toBeGreaterThanOrEqual(7);
 
-    // Non-strict tool_call warning notification
+    // Non-strict tool_call warning notification & always-on GitOps/DevSecOps blocking
     await mock.commands.get("strict")!.handler("off", ctx);
     await exec({ action: "set_scope", scope: "qa" });
     const toolCall = mock.handlers.get("tool_call")![0]!;
@@ -257,6 +264,52 @@ describe("fa extension contract & UI hooks (Component + Contract + UI/UX)", () =
     );
     expect(warnRes).toBeUndefined();
     expect(notifications.some((n) => n.type === "warning")).toBe(true);
+
+    const blockedBash = (await toolCall(
+      { type: "tool_call", toolCallId: "3", toolName: "bash", input: { command: "git push --force origin main" } },
+      ctx,
+    )) as { block?: boolean; reason?: string } | undefined;
+    expect(blockedBash?.block).toBe(true);
+    expect(blockedBash?.reason).toMatch(/GitOps|DevSecOps|force/i);
+
+    await mock.commands.get("gitops")!.handler("", ctx);
+
+    // Verify small scope requires securityCheckCommand/securityCheckResult even though design is skipped
+    await mock.commands.get("scope")!.handler("small", ctx);
+    await exec({
+      action: "frame",
+      scope: "small",
+      goal: "Small secure fix",
+      observableBehavior: "Works safely",
+    });
+    await exec({
+      action: "contract",
+      failingCheckCommand: "pnpm test",
+      failingCheckOutput: "FAIL",
+    });
+    await exec({ action: "build", stepsCompleted: ["fixed"] });
+    expect(
+      ((await exec({
+        action: "verify",
+        fullSuiteCommand: "pnpm test",
+        fullSuiteResult: "pass",
+        artifactCommand: "node dist/cli.js --version",
+        artifactResult: "0.1.2",
+        diffReviewed: true,
+      })) as { isError?: boolean }).isError,
+    ).toBe(true);
+    expect(
+      ((await exec({
+        action: "verify",
+        fullSuiteCommand: "pnpm test",
+        fullSuiteResult: "pass",
+        artifactCommand: "node dist/cli.js --version",
+        artifactResult: "0.1.2",
+        securityCheckCommand: "git diff --check",
+        securityCheckResult: "clean, no secrets",
+        diffReviewed: true,
+      })) as { isError?: boolean }).isError,
+    ).toBeUndefined();
 
     // session_tree restoration
     for (const h of mock.handlers.get("session_tree") ?? []) {

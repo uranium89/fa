@@ -3,5 +3,6 @@ dist/
 coverage/
 release-artifacts/
 .fa/
+.hallmark/
 *.tsbuildinfo
 .DS_Store

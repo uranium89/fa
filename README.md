@@ -10,6 +10,7 @@ Built on the open-source [Pi](https://github.com/earendil-works/pi) agent toolki
 
 ## Why Teams Use `fa`
 
+- **Built-in GitOps Process & DevSecOps Mindset**: `fa` embeds declarative GitOps guardrails and DevSecOps checks into every session—blocking force-pushes, direct pushes to protected branches, imperative cluster/IaC apply commands, sensitive file access (`.env`, private keys, `.tfstate`), and hardcoded secrets, while requiring a `securityReview` in Design and a `securityCheckCommand` in Verify.
 - **Fewer Broken Releases & Rework**: By default, `fa` follows a gated 6-step engineering loop (`Frame → Recon → Contract → Design → Build → Verify`). In `--strict` mode, the agent is blocked from modifying production code until requirements are framed and a failing test + `TEST_PLAN.md` are in place.
 - **Clear Alignment Before Building (`/grill-me`)**: When a request is ambiguous, `/grill-me` interviews the stakeholder one focused question at a time—recommending practical defaults—so you agree on scope and trade-offs before a single line of code changes.
 - **Audit-Ready Evidence**: Every claim is tied to real file paths, test commands, and observed outputs—recorded in `TEST_PLAN.md` and the session history rather than optimistic summaries.
@@ -74,10 +75,12 @@ fa --strict
 | Command | What it does |
 | --- | --- |
 | `/grill-me <idea>` | Interviews you one question at a time to clarify goals, scope, and trade-offs before building |
+| `/hallmark <prompt>` | Runs the bundled Hallmark design skill for websites, landing pages, components, and app screens (`redesign` / `audit`) |
 | `/phase` | Shows or advances the active `astack` phase (`frame`, `recon`, `contract`, `design`, `build`, `verify`) |
 | `/gate` | Displays recorded evidence and gate artifacts for the current task |
 | `/scope <full\|small\|qa>` | Sets full verification, streamlined single-file scope, or read-only Q&A |
 | `/strict [on\|off]` | Toggles hard file-write gating before the Contract gate |
+| `/gitops` | Shows detected GitOps/IaC mode, branch status, ecosystems, and available security scanners |
 | `/model` / `/login` | Switches models or manages provider credentials |
 
 ---

@@ -13,7 +13,7 @@ Verification plan for `fa` following the `astack` 20-type matrix.
 
 | # | Type | Status | Command or artifact | Reason |
 | --- | --- | --- | --- | --- |
-| 1 | Unit tests | run | `pnpm test` | Core `astack` state machine, path classification, `fpt` model parser, agentDir resolution, `fa update` command routing |
+| 1 | Unit tests | run | `pnpm test` | Core `astack` state machine, GitOps/DevSecOps guardrails & workspace detection, path classification, `fpt` model parser, agentDir resolution, `fa update` command routing |
 | 2 | Component tests | run | `pnpm test` | Extension lifecycle hooks, `astack` tools/commands, `fpt` provider with mocked HTTP, `runCli` update dispatch |
 | 3 | Functional tests | run | `pnpm test` | End-to-end `dist/cli.js`, `scripts/package-release.mjs`, and real `sh install.sh` installation from local release tarball |
 | 4 | Contract tests | run | `pnpm test` | Pi `ExtensionAPI`/`Provider` contracts, FPT `/v1/models` schema, release tarball + `SHA256SUMS.txt` contract |
@@ -32,4 +32,4 @@ Verification plan for `fa` following the `astack` 20-type matrix.
 | 17 | Usability tests | skip | none | No separate human usability study; TUI status/widget and CLI help verified via tests |
 | 18 | UI/UX tests | covered | `pnpm test` | Extension component tests assert `ctx.ui.setStatus`, `ctx.ui.setWidget`, and notifications |
 | 19 | Penetration tests | skip | none | Local CLI with no exposed network listener; no authorization to pen-test external endpoints |
-| 20 | Threat modeling | run | `pnpm test` | Verifies API keys are never written to session entries/prompts and strict gating resists path traversal |
+| 20 | Threat modeling | run | `pnpm test` | Verifies API keys are never written to session entries/prompts, strict gating resists path traversal, and GitOps/DevSecOps guardrails block secret writes and imperative bypasses |
