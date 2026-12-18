@@ -1,10 +1,9 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { join } from "node:path";
 import { createInterface } from "node:readline";
-import { fileURLToPath } from "node:url";
-import { main, VERSION } from "@earendil-works/pi-coding-agent";
+import { main } from "@earendil-works/pi-coding-agent";
 import {
   extractAgentDirFlag,
   readJsonObjectSafe,
@@ -12,26 +11,13 @@ import {
   seedFallbackFromPi,
   shouldAutoSelectFpt,
 } from "./config/agent-dir.js";
+import { readFaVersion } from "./config/version.js";
 import { createFaExtension } from "./extension/index.js";
 import { fetchFptModels, FPT_PROVIDER_ID, resolveFptBaseUrl } from "./providers/fpt.js";
 
 const PI_SUBCOMMANDS = new Set(["auth", "install", "remove", "update", "list", "config", "mcp"]);
 const DEFAULT_INSTALL_SH_URL = "https://raw.githubusercontent.com/uranium89/fa/main/install.sh";
 const DEFAULT_INSTALL_PS1_URL = "https://raw.githubusercontent.com/uranium89/fa/main/install.ps1";
-const __appDir = dirname(fileURLToPath(import.meta.url));
-
-function readFaVersion(): string {
-  try {
-    const pkgPath = resolve(__appDir, "..", "package.json");
-    const parsed = JSON.parse(readFileSync(pkgPath, "utf8")) as { version?: unknown };
-    if (typeof parsed.version === "string" && parsed.version.trim().length > 0) {
-      return parsed.version.trim();
-    }
-  } catch {
-    // Fallback to Pi version if package.json cannot be read
-  }
-  return VERSION;
-}
 
 export function isSelfUpdateCommand(args: readonly string[]): boolean {
   if (args[0] !== "update") return false;

@@ -24,6 +24,7 @@ import {
 } from "../astack/state.js";
 import { createFptProvider, FPT_PROVIDER_ID } from "../providers/fpt.js";
 import { createAskQuestionTool } from "./ask-question.js";
+import { createFaHeaderFactory } from "./header.js";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const DEFAULT_SKILLS_DIR = resolve(__dirname, "..", "..", "skills");
@@ -177,6 +178,9 @@ export function createFaExtension(options: FaExtensionOptions = {}): ExtensionFa
 
     pi.on("session_start", async (_event, ctx) => {
       restoreFromSession(ctx);
+      if (ctx.mode === "tui" && typeof ctx.ui?.setHeader === "function") {
+        ctx.ui.setHeader(createFaHeaderFactory());
+      }
       if (process.env.PI_OFFLINE === undefined && ctx.modelRegistry && typeof ctx.modelRegistry.getAll === "function") {
         const hasFpt = ctx.modelRegistry.getAll().some((m) => m.provider === FPT_PROVIDER_ID);
         if (!hasFpt) {

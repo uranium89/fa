@@ -1,5 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
-import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI, ExtensionContext, Theme } from "@earendil-works/pi-coding-agent";
+import { type Component, type TUI, visibleWidth } from "@earendil-works/pi-tui";
+import { readFaVersion } from "../../src/config/version.js";
 import { createFaExtension } from "../../src/extension/index.js";
 
 function createMockExtensionApi() {
@@ -50,6 +52,14 @@ function createMockContext(overrides: Partial<ExtensionContext> = {}) {
   const statuses = new Map<string, string | undefined>();
   const widgets = new Map<string, string[] | undefined>();
   const notifications: Array<{ message: string; type?: string }> = [];
+  let headerFactory:
+    | ((tui: TUI, theme: Theme) => Component & { dispose?(): void; setExpanded?(expanded: boolean): void })
+    | undefined;
+
+  const mockTheme = {
+    fg: (_color: string, text: string) => text,
+    bold: (text: string) => text,
+  } as unknown as Theme;
 
   const ctx = {
     cwd: "/repo",
@@ -67,15 +77,27 @@ function createMockContext(overrides: Partial<ExtensionContext> = {}) {
     ui: {
       setStatus: (k: string, v: string | undefined) => statuses.set(k, v),
       setWidget: (k: string, v: string[] | undefined) => widgets.set(k, v),
-      notify: (message: string, type?: string) => notifications.push({ message, type }),
-      theme: {
-        fg: (_color: string, text: string) => text,
+      setHeader: (
+        factory:
+          | ((tui: TUI, theme: Theme) => Component & { dispose?(): void; setExpanded?(expanded: boolean): void })
+          | undefined,
+      ) => {
+        headerFactory = factory;
       },
+      notify: (message: string, type?: string) => notifications.push({ message, type }),
+      theme: mockTheme,
     },
     ...overrides,
   };
 
-  return { ctx: ctx as unknown as ExtensionContext, statuses, widgets, notifications };
+  return {
+    ctx: ctx as unknown as ExtensionContext,
+    statuses,
+    widgets,
+    notifications,
+    mockTheme,
+    getHeaderFactory: () => headerFactory,
+  };
 }
 
 describe("fa extension contract & UI hooks (Component + Contract + UI/UX)", () => {
@@ -251,5 +273,51 @@ describe("fa extension contract & UI hooks (Component + Contract + UI/UX)", () =
     expect(
       reqHandler({ type: "before_provider_request", payload: { model: "x", provider: {} } }, otherCtx),
     ).toBeUndefined();
+  });
+
+  it("sets custom Fa startup header in tui mode, supports ctrl+o expansion, and skips non-tui modes", async () => {
+    const mock = createMockExtensionApi();
+    createFaExtension()(mock.pi);
+
+    const tuiMock = createMockContext();
+    for (const h of mock.handlers.get("session_start") ?? []) {
+      await h({ type: "session_start", reason: "startup" }, tuiMock.ctx);
+    }
+
+    const factory = tuiMock.getHeaderFactory();
+    expect(factory).toBeDefined();
+
+    const header = factory!({} as TUI, tuiMock.mockTheme);
+    const compactLines = header.render(100);
+    const compactText = compactLines.join("\n");
+    expect(compactText).toContain(`Fa v${readFaVersion()}`);
+    expect(compactText).toContain("clear/exit");
+    expect(compactText).toContain("Fa follows the astack workflow");
+    expect(compactText).not.toContain("Pi v");
+    expect(compactText).not.toContain("extend Pi");
+
+    // Supports Ctrl+O expand/collapse
+    expect(typeof header.setExpanded).toBe("function");
+    header.setExpanded!(true);
+    const expandedText = header.render(100).join("\n");
+    expect(expandedText).toContain("/grill-me, /phase, /gate, /scope, /strict");
+    expect(expandedText).toContain("to collapse startup help");
+
+    header.setExpanded!(false);
+    expect(header.render(100).join("\n")).toContain("Press ctrl+o to show full startup help.");
+
+    // Wraps cleanly within narrow terminal width
+    header.invalidate();
+    const narrowLines = header.render(45);
+    for (const line of narrowLines) {
+      expect(visibleWidth(line)).toBeLessThanOrEqual(45);
+    }
+
+    // Non-TUI mode must not set a TUI header
+    const printMock = createMockContext({ mode: "print", hasUI: false });
+    for (const h of mock.handlers.get("session_start") ?? []) {
+      await h({ type: "session_start", reason: "startup" }, printMock.ctx);
+    }
+    expect(printMock.getHeaderFactory()).toBeUndefined();
   });
 });
