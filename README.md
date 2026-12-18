@@ -47,6 +47,13 @@ Keep `fa` up to date anytime with:
 fa update
 ```
 
+Check your setup anytime with:
+
+```sh
+fa doctor          # runtime, agent dir, credentials, workspace & installed scanners
+fa doctor --json   # machine-readable report
+```
+
 *(Pass `fa update --from-source` to build directly from the latest `main` branch, or `--version <tag>` for a specific release.)*
 
 ---

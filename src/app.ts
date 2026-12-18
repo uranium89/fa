@@ -12,6 +12,7 @@ import {
   shouldAutoSelectFpt,
 } from "./config/agent-dir.js";
 import { readFaVersion } from "./config/version.js";
+import { runDoctor } from "./commands/doctor.js";
 import { createFaExtension } from "./extension/index.js";
 import { fetchFptModels, FPT_PROVIDER_ID, resolveFptBaseUrl } from "./providers/fpt.js";
 import {
@@ -469,6 +470,17 @@ export async function runCli(cliArgs: string[], options: RunCliOptions = {}): Pr
     } catch {
       // Non-fatal if home/fallback directory is unreadable or read-only
     }
+  }
+
+  if (cliArgs[0] === "doctor") {
+    const code = runDoctor({
+      agentDir,
+      cwd: process.cwd(),
+      env: process.env,
+      json: cliArgs.includes("--json"),
+    });
+    if (code !== 0) process.exitCode = code;
+    return;
   }
 
   if (await handleFptAuthCommand(cliArgs, agentDir)) {
