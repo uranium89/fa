@@ -1,6 +1,6 @@
 {
   "name": "fa",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "AI agent toolkit and coding agent CLI based on Pi with default astack workflow and FPT AI Factory provider",
   "type": "module",
   "engines": {

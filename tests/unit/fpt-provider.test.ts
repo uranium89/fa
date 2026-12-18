@@ -8,11 +8,60 @@ import {
 } from "../../src/providers/fpt.js";
 
 describe("FPT AI Factory Serverless Inference provider (Unit + Contract)", () => {
-  it("resolves default FPT base URL and normalizes trailing slashes", () => {
-    expect(resolveFptBaseUrl({})).toBe(DEFAULT_FPT_BASE_URL);
-    expect(resolveFptBaseUrl({ FPT_BASE_URL: "https://token-api.fpt.ai/v1/" })).toBe(
-      "https://token-api.fpt.ai/v1",
+  it("resolves default FPT base URL to token-api.fpt.ai and normalizes trailing slashes", () => {
+    expect(DEFAULT_FPT_BASE_URL).toBe("https://token-api.fpt.ai/v1");
+    expect(resolveFptBaseUrl({})).toBe("https://token-api.fpt.ai/v1");
+    expect(resolveFptBaseUrl({ FPT_BASE_URL: "https://mkp-api.fptcloud.com/v1/" })).toBe(
+      "https://mkp-api.fptcloud.com/v1",
     );
+  });
+
+  it("parses real token-api.fpt.ai /v1/models schema and filters out embedding/TTS/reranker models", () => {
+    const payload = {
+      data: [
+        {
+          id: "DeepSeek-V4.1-Flash",
+          context_length: 1048576,
+          architecture: { input_modalities: ["image", "text"], output_modalities: ["text"] },
+          top_provider: { context_length: 1048576, max_completion_tokens: 393216 },
+          pricing: { prompt: "0.00000028", completion: "0.00000120", image: "0" },
+        },
+        {
+          id: "Alibaba:Qwen3.7-Text-Embedding",
+          context_length: 131072,
+          top_provider: { context_length: 131072, max_completion_tokens: 0 },
+        },
+        {
+          id: "FPT.TTS-pro",
+          top_provider: { max_completion_tokens: 0 },
+        },
+        {
+          id: "bge-reranker-v2-m3",
+          top_provider: { max_completion_tokens: 0 },
+        },
+        {
+          id: "multilingual-e5-large",
+          context_length: 512,
+          top_provider: { context_length: 512, max_completion_tokens: 1024 },
+        },
+      ],
+    };
+
+    const models = parseFptModelsResponse(payload, DEFAULT_FPT_BASE_URL);
+    expect(models.map((m) => m.id)).toEqual(["DeepSeek-V4.1-Flash"]);
+    const ds = models[0]!;
+    expect(ds.baseUrl).toBe("https://token-api.fpt.ai/v1");
+    expect(ds.contextWindow).toBe(1048576);
+    expect(ds.maxTokens).toBe(393216);
+    expect(ds.input).toEqual(["text", "image"]);
+    expect(ds.cost.input).toBeCloseTo(0.28);
+    expect(ds.cost.output).toBeCloseTo(1.2);
+    expect(ds.compat).toMatchObject({
+      supportsStore: false,
+      supportsDeveloperRole: false,
+      supportsReasoningEffort: false,
+      maxTokensField: "max_tokens",
+    });
   });
 
   it("parses OpenAI-compatible /v1/models payload with conservative compat flags", () => {
@@ -84,5 +133,30 @@ describe("FPT AI Factory Serverless Inference provider (Unit + Contract)", () =>
 
     expect(publications).toHaveLength(1);
     expect(provider.getModels().map((m) => m.id)).toEqual(["Qwen3-32B"]);
+  });
+
+  it("falls back to unauthenticated /v1/models when bearer check returns 401", async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(new Response("Unauthorized", { status: 401 }))
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ data: [{ id: "DeepSeek-V4.1-Flash", context_length: 1048576 }] }), {
+          status: 200,
+        }),
+      );
+
+    const provider = createFptProvider({ fetchFn: fetchMock as unknown as typeof fetch });
+    await provider.refreshModels?.({
+      allowNetwork: true,
+      credential: { type: "api_key", key: "bad-key" },
+      signal: AbortSignal.timeout(5000),
+      publish: async (pub) => {
+        pub.update?.();
+        return true;
+      },
+    });
+
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(provider.getModels().map((m) => m.id)).toEqual(["DeepSeek-V4.1-Flash"]);
   });
 });

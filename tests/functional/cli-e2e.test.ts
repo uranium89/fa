@@ -35,7 +35,7 @@ describe("fa CLI end-to-end, skill discovery & auth regression (Functional #3 + 
               name: "Qwen3-Coder-480B-A35B-Instruct",
               api: "openai-completions",
               provider: "fpt",
-              baseUrl: "https://mkp-api.fptcloud.com/v1",
+              baseUrl: "https://token-api.fpt.ai/v1",
               reasoning: true,
               input: ["text"],
               cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },

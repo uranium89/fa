@@ -71,9 +71,11 @@ describe("agent dir resolution & ~/.pi fallback (Unit + Acceptance + Regression)
     expect(JSON.parse(readFileSync(join(faDir, "settings.json"), "utf8"))).toEqual({ theme: "light" });
   });
 
-  it("auto-selects fpt for env key or stored api_key/oauth credentials", () => {
+  it("auto-selects fpt when FPT_API_KEY env is set even if settings has a fallback defaultProvider, or when fpt auth is stored with no defaultProvider", () => {
     expect(shouldAutoSelectFpt({ FPT_API_KEY: "secret" }, {}, {})).toBe(true);
-    expect(shouldAutoSelectFpt({ FPT_API_KEY: "secret" }, { defaultProvider: "anthropic" }, {})).toBe(false);
+    expect(shouldAutoSelectFpt({ FPT_API_KEY: "secret" }, { defaultProvider: "openrouter" }, {})).toBe(true);
+    expect(shouldAutoSelectFpt({}, { defaultProvider: "anthropic" }, { fpt: { type: "api_key", key: "stored" } })).toBe(false);
+    expect(shouldAutoSelectFpt({}, { defaultProvider: "fpt" }, { fpt: { type: "api_key", key: "stored" } })).toBe(true);
     expect(shouldAutoSelectFpt({}, {}, { fpt: { type: "api_key", key: "stored" } })).toBe(true);
     expect(shouldAutoSelectFpt({}, {}, { fpt: { type: "oauth", access: "tok" } })).toBe(true);
     expect(shouldAutoSelectFpt({}, {}, { fpt: "invalid" })).toBe(false);

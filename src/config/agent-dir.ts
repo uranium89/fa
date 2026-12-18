@@ -105,9 +105,17 @@ export function shouldAutoSelectFpt(
   settings: Record<string, unknown>,
   authData: Record<string, unknown>,
 ): boolean {
+  const hasEnvKey = typeof env.FPT_API_KEY === "string" && env.FPT_API_KEY.trim().length > 0;
+  if (hasEnvKey) {
+    return true;
+  }
+  const hasStored = hasStoredFptCredential(authData);
+  if (settings.defaultProvider === "fpt") {
+    const hasDefaultModel = typeof settings.defaultModel === "string" && settings.defaultModel.trim().length > 0;
+    return !hasDefaultModel && hasStored;
+  }
   if (typeof settings.defaultProvider === "string" && settings.defaultProvider.trim().length > 0) {
     return false;
   }
-  const hasEnvKey = typeof env.FPT_API_KEY === "string" && env.FPT_API_KEY.trim().length > 0;
-  return hasEnvKey || hasStoredFptCredential(authData);
+  return hasStored;
 }

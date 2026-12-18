@@ -206,7 +206,7 @@ async function ensureFptModelsPrewarmed(
     const models = await fetchFptModels({
       baseUrl,
       apiKey,
-      signal: AbortSignal.timeout(5_000),
+      signal: AbortSignal.timeout(10_000),
       fetchFn,
     });
     if (models.length > 0) {
@@ -264,6 +264,11 @@ async function handleFptAuthCommand(args: readonly string[], agentDir: string): 
     mkdirSync(agentDir, { recursive: true });
     authData[FPT_PROVIDER_ID] = { type: "api_key", key };
     writeFileSync(authPath, JSON.stringify(authData, null, 2), "utf8");
+    const settingsPath = join(agentDir, "settings.json");
+    const settingsData = readJsonObjectSafe(settingsPath);
+    settingsData.defaultProvider = FPT_PROVIDER_ID;
+    delete settingsData.defaultModel;
+    writeFileSync(settingsPath, JSON.stringify(settingsData, null, 2), "utf8");
     console.log(`Saved API key for FPT AI Factory. Credentials saved to ${authPath}`);
     return true;
   }

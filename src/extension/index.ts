@@ -193,6 +193,18 @@ export function createFaExtension(options: FaExtensionOptions = {}): ExtensionFa
       event.systemPromptOptions.sections.astack_workflow = formatAstackPromptSection(state);
     });
 
+    pi.on("before_provider_request", (event, ctx) => {
+      if (ctx.model?.provider !== FPT_PROVIDER_ID) return;
+      if (typeof event.payload === "object" && event.payload !== null && "provider" in event.payload) {
+        const copy = { ...(event.payload as Record<string, unknown>) };
+        if (typeof copy.provider === "object" && copy.provider !== null && Object.keys(copy.provider).length === 0) {
+          delete copy.provider;
+          return copy;
+        }
+      }
+      return undefined;
+    });
+
     pi.on("tool_call", async (event, ctx) => {
       const decision = evaluateToolCallPolicy(
         state,

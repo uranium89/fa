@@ -101,7 +101,7 @@ fa --list-models fpt
 ### FPT AI Factory Configuration Overrides
 
 - `FPT_API_KEY`: API key for FPT AI Factory Serverless Inference.
-- `FPT_BASE_URL`: Override the default endpoint (`https://mkp-api.fptcloud.com/v1`) for custom gateways or regions.
+- `FPT_BASE_URL`: Override the default endpoint (`https://token-api.fpt.ai/v1`) for custom gateways or regions.
 - `~/.fa/agent/models.json`: Customize per-model limits or compatibility settings on top of dynamically discovered `/v1/models`.
 
 ---

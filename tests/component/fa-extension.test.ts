@@ -240,5 +240,16 @@ describe("fa extension contract & UI hooks (Component + Contract + UI/UX)", () =
     for (const h of mock.handlers.get("session_tree") ?? []) {
       await h({ type: "session_tree", newLeafId: null, oldLeafId: null }, ctx);
     }
+
+    // before_provider_request strips empty provider:{} for fpt only
+    const reqHandler = mock.handlers.get("before_provider_request")![0]!;
+    const fptCtx = { ...ctx, model: { provider: "fpt", id: "DeepSeek-V4.1-Flash" } };
+    expect(reqHandler({ type: "before_provider_request", payload: { model: "x", provider: {} } }, fptCtx)).toEqual({
+      model: "x",
+    });
+    const otherCtx = { ...ctx, model: { provider: "openrouter", id: "x" } };
+    expect(
+      reqHandler({ type: "before_provider_request", payload: { model: "x", provider: {} } }, otherCtx),
+    ).toBeUndefined();
   });
 });

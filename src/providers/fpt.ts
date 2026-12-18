@@ -9,10 +9,12 @@ import { openAICompletionsApi } from "@earendil-works/pi-ai/api/openai-completio
 
 export const FPT_PROVIDER_ID = "fpt";
 export const FPT_PROVIDER_NAME = "FPT AI Factory";
-export const DEFAULT_FPT_BASE_URL = "https://mkp-api.fptcloud.com/v1";
+export const DEFAULT_FPT_BASE_URL = "https://token-api.fpt.ai/v1";
 
 export const FPT_DEFAULT_COMPAT: OpenAICompletionsCompat = {
+  supportsStore: false,
   supportsDeveloperRole: false,
+  supportsReasoningEffort: false,
   maxTokensField: "max_tokens",
   supportsUsageInStreaming: true,
 };
@@ -22,7 +24,20 @@ interface RawFptModel {
   object?: string;
   owned_by?: string;
   context_window?: number;
+  context_length?: number;
   max_tokens?: number;
+  architecture?: {
+    input_modalities?: unknown;
+    output_modalities?: unknown;
+  };
+  top_provider?: {
+    context_length?: number;
+    max_completion_tokens?: number;
+  };
+  pricing?: {
+    prompt?: string | number;
+    completion?: string | number;
+  };
 }
 
 export function resolveFptBaseUrl(env: NodeJS.ProcessEnv = process.env): string {
@@ -39,18 +54,67 @@ function inferReasoningSupport(modelId: string): boolean {
     lower.includes("reason") ||
     lower.includes("qwq") ||
     lower.includes("qwen3") ||
+    lower.includes("deepseek") ||
+    lower.includes("kimi") ||
     lower.includes("glm-4.5") ||
     lower.includes("glm-4.6") ||
     lower.includes("glm-5")
   );
 }
 
-function inferInputModalities(modelId: string): ("text" | "image")[] {
-  const lower = modelId.toLowerCase();
+function inferInputModalities(item: RawFptModel): ("text" | "image")[] {
+  const raw = item.architecture?.input_modalities;
+  if (Array.isArray(raw)) {
+    const out: ("text" | "image")[] = [];
+    if (raw.includes("text")) out.push("text");
+    if (raw.includes("image")) out.push("image");
+    if (out.length > 0) {
+      if (!out.includes("text")) out.unshift("text");
+      return out;
+    }
+  }
+  const lower = item.id.toLowerCase();
   if (lower.includes("-vl") || lower.includes("vision")) {
     return ["text", "image"];
   }
   return ["text"];
+}
+
+function isNonChatModel(item: RawFptModel): boolean {
+  const lower = item.id.toLowerCase();
+  if (
+    lower.includes("embedding") ||
+    lower.includes("rerank") ||
+    lower.includes(".tts") ||
+    lower.includes("-e5-")
+  ) {
+    return true;
+  }
+  if (
+    typeof item.top_provider?.max_completion_tokens === "number" &&
+    item.top_provider.max_completion_tokens <= 1
+  ) {
+    return true;
+  }
+  if (typeof item.context_length === "number" && item.context_length <= 512) {
+    return true;
+  }
+  const outMod = item.architecture?.output_modalities;
+  if (Array.isArray(outMod) && outMod.length > 0 && !outMod.includes("text")) {
+    return true;
+  }
+  return false;
+}
+
+function parsePerMillionPrice(raw: string | number | undefined): number {
+  if (raw === undefined) return 0;
+  const num = typeof raw === "number" ? raw : Number(raw);
+  if (!Number.isFinite(num) || num <= 0) return 0;
+  return Number((num * 1_000_000).toFixed(6));
+}
+
+function positiveOrUndefined(value: unknown): number | undefined {
+  return typeof value === "number" && Number.isFinite(value) && value > 0 ? value : undefined;
 }
 
 function isRawFptModel(value: unknown): value is RawFptModel {
@@ -68,10 +132,16 @@ export function parseFptModelsResponse(payload: unknown, baseUrl: string): Model
   const models: Model<"openai-completions">[] = [];
 
   for (const item of payload.data) {
-    if (!isRawFptModel(item)) continue;
+    if (!isRawFptModel(item) || isNonChatModel(item)) continue;
     const contextWindow =
-      typeof item.context_window === "number" && item.context_window > 0 ? item.context_window : 128_000;
-    const maxTokens = typeof item.max_tokens === "number" && item.max_tokens > 0 ? item.max_tokens : 8_192;
+      positiveOrUndefined(item.context_length) ??
+      positiveOrUndefined(item.top_provider?.context_length) ??
+      positiveOrUndefined(item.context_window) ??
+      128_000;
+    const maxTokens =
+      positiveOrUndefined(item.top_provider?.max_completion_tokens) ??
+      positiveOrUndefined(item.max_tokens) ??
+      8_192;
 
     models.push({
       id: item.id,
@@ -80,8 +150,13 @@ export function parseFptModelsResponse(payload: unknown, baseUrl: string): Model
       provider: FPT_PROVIDER_ID,
       baseUrl: normalizedBaseUrl,
       reasoning: inferReasoningSupport(item.id),
-      input: inferInputModalities(item.id),
-      cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+      input: inferInputModalities(item),
+      cost: {
+        input: parsePerMillionPrice(item.pricing?.prompt),
+        output: parsePerMillionPrice(item.pricing?.completion),
+        cacheRead: 0,
+        cacheWrite: 0,
+      },
       contextWindow,
       maxTokens,
       compat: { ...FPT_DEFAULT_COMPAT },
@@ -108,11 +183,19 @@ export async function fetchFptModels(options: FetchFptModelsOptions): Promise<Mo
     headers.authorization = `Bearer ${options.apiKey}`;
   }
 
-  const response = await fetchImpl(`${baseUrl}/models`, {
+  let response = await fetchImpl(`${baseUrl}/models`, {
     method: "GET",
     headers,
     signal: options.signal,
   });
+
+  if ((response.status === 401 || response.status === 403) && options.apiKey) {
+    response = await fetchImpl(`${baseUrl}/models`, {
+      method: "GET",
+      headers: { accept: "application/json" },
+      signal: options.signal,
+    });
+  }
 
   if (!response.ok) {
     throw new Error(`FPT models request failed with HTTP ${response.status}`);
