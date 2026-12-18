@@ -53,6 +53,7 @@ describe("fa CLI end-to-end, skill discovery & auth regression (Functional #3 + 
       FA_CODING_AGENT_DIR: tempAgentDir,
       FPT_API_KEY: "test-fpt-key",
     };
+    delete env.OPENCODE_API_KEY;
 
     const { stdout: versionOut } = await execFileAsync("node", ["dist/cli.js", "--version"], { env, encoding: "utf8" });
     expect(versionOut.trim()).toBeTruthy();
@@ -79,6 +80,33 @@ describe("fa CLI end-to-end, skill discovery & auth regression (Functional #3 + 
     delete envWithoutKey.FPT_API_KEY;
     await expect(
       execFileAsync("node", ["dist/cli.js", "auth", "check", "fpt"], { env: envWithoutKey, encoding: "utf8" }),
+    ).rejects.toThrow();
+
+    writeFileSync(
+      join(tempAgentDir, "auth.json"),
+      JSON.stringify({
+        opencode: {
+          type: "oauth",
+          access: "e2e-access",
+          refresh: "e2e-refresh",
+          expires: Date.now() + 3_600_000,
+          metadata: { server: "https://opencode.ai/console", orgID: "org-1" },
+        },
+      }),
+    );
+    const { stdout: opencodeReadyOut } = await execFileAsync(
+      "node",
+      ["dist/cli.js", "auth", "check", "opencode", "--json"],
+      { env, encoding: "utf8" },
+    );
+    expect(JSON.parse(opencodeReadyOut)).toEqual({ status: "ready", provider: "opencode" });
+    const emptyAgentDir = mkdtempSync(join(tmpdir(), "fa-e2e-empty-"));
+    dirs.push(emptyAgentDir);
+    await expect(
+      execFileAsync("node", ["dist/cli.js", "auth", "check", "opencode"], {
+        env: { ...env, FA_CODING_AGENT_DIR: emptyAgentDir },
+        encoding: "utf8",
+      }),
     ).rejects.toThrow();
   });
 
@@ -124,6 +152,8 @@ describe("fa CLI end-to-end, skill discovery & auth regression (Functional #3 + 
     expect(session.getActiveToolNames()).toContain("astack");
     expect(session.getActiveToolNames()).toContain("ask_question");
     expect(services.modelRuntime.getProvider("fpt")).toBeDefined();
+    expect(services.modelRuntime.getProvider("opencode")).toBeDefined();
+    expect(services.modelRuntime.getProvider("opencode-go")).toBeDefined();
     session.dispose();
   });
 });

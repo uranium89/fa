@@ -115,7 +115,9 @@ describe("fa extension contract & UI hooks (Component + Contract + UI/UX)", () =
     expect(mock.commands.has("gate")).toBe(true);
     expect(mock.commands.has("gitops")).toBe(true);
     expect(mock.commands.has("hallmark")).toBe(true);
-    expect(mock.providers.length).toBeGreaterThanOrEqual(1);
+    expect(mock.providers.length).toBeGreaterThanOrEqual(3);
+    const registeredIds = mock.providers.map((provider) => (provider as { id?: string }).id);
+    expect(registeredIds).toEqual(expect.arrayContaining(["fpt", "opencode", "opencode-go"]));
 
     const discoverHandlers = mock.handlers.get("resources_discover") ?? [];
     expect(discoverHandlers).toHaveLength(1);
