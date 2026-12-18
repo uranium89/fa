@@ -1,0 +1,52 @@
+{
+  "name": "fa",
+  "version": "0.1.0",
+  "description": "AI agent toolkit and coding agent CLI based on Pi with default astack workflow and FPT AI Factory provider",
+  "type": "module",
+  "engines": {
+    "node": ">=22.19.0"
+  },
+  "bin": {
+    "fa": "./dist/cli.js"
+  },
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./extension": {
+      "types": "./dist/extension/index.d.ts",
+      "import": "./dist/extension/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "skills",
+    "README.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.json && node -e \"require('node:fs').chmodSync('dist/cli.js', 0o755)\"",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "lint": "node scripts/lint-check.mjs",
+    "test": "vitest run",
+    "test:coverage": "vitest run --coverage",
+    "sync:skills": "node scripts/sync-astack-skills.mjs",
+    "package:release": "node scripts/package-release.mjs"
+  },
+  "dependencies": {
+    "@earendil-works/pi-agent-core": "^1.10.0",
+    "@earendil-works/pi-ai": "^1.10.0",
+    "@earendil-works/pi-coding-agent": "^1.10.0",
+    "@earendil-works/pi-tui": "^1.10.0",
+    "typebox": "^1.3.27"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "@vitest/coverage-v8": "^5.1.2",
+    "typescript": "^7.1.2",
+    "vitest": "^5.1.2"
+  }
+}

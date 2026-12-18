@@ -1,0 +1,244 @@
+import { describe, expect, it, vi } from "vitest";
+import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
+import { createFaExtension } from "../../src/extension/index.js";
+
+function createMockExtensionApi() {
+  const handlers = new Map<string, Array<(...args: unknown[]) => unknown>>();
+  const tools = new Map<string, { execute: (...args: unknown[]) => Promise<unknown> }>();
+  const commands = new Map<string, { handler: (args: string, ctx: unknown) => Promise<void> }>();
+  const flags = new Map<string, { default?: boolean | string }>();
+  const flagValues = new Map<string, boolean | string>();
+  const providers: unknown[] = [];
+  const entries: Array<{ customType: string; data: unknown }> = [];
+
+  const pi = {
+    on(event: string, handler: (...args: unknown[]) => unknown) {
+      const list = handlers.get(event) ?? [];
+      list.push(handler);
+      handlers.set(event, list);
+      return () => {};
+    },
+    registerTool(def: { name: string; execute: (...args: unknown[]) => Promise<unknown> }) {
+      tools.set(def.name, def);
+    },
+    registerCommand(name: string, def: { handler: (args: string, ctx: unknown) => Promise<void> }) {
+      commands.set(name, def);
+    },
+    registerFlag(name: string, opts: { default?: boolean | string }) {
+      flags.set(name, opts);
+      if (opts.default !== undefined) flagValues.set(name, opts.default);
+    },
+    getFlag(name: string) {
+      return flagValues.get(name);
+    },
+    setFlagValue(name: string, val: boolean | string) {
+      flagValues.set(name, val);
+    },
+    registerProvider(providerOrName: unknown) {
+      providers.push(providerOrName);
+    },
+    appendEntry(customType: string, data: unknown) {
+      entries.push({ customType, data });
+    },
+    events: { emit: vi.fn(), on: vi.fn(() => () => {}) },
+  };
+
+  return { pi: pi as unknown as ExtensionAPI & { setFlagValue: (n: string, v: boolean | string) => void }, handlers, tools, commands, flags, providers, entries };
+}
+
+function createMockContext(overrides: Partial<ExtensionContext> = {}) {
+  const statuses = new Map<string, string | undefined>();
+  const widgets = new Map<string, string[] | undefined>();
+  const notifications: Array<{ message: string; type?: string }> = [];
+
+  const ctx = {
+    cwd: "/repo",
+    hasUI: true,
+    mode: "tui",
+    sessionManager: {
+      getBranch: () => [],
+      getEntries: () => [],
+    },
+    modelRegistry: {
+      refresh: vi.fn(async () => ({ aborted: false, errors: new Map() })),
+      getAll: () => [],
+      getAvailable: () => [],
+    },
+    ui: {
+      setStatus: (k: string, v: string | undefined) => statuses.set(k, v),
+      setWidget: (k: string, v: string[] | undefined) => widgets.set(k, v),
+      notify: (message: string, type?: string) => notifications.push({ message, type }),
+      theme: {
+        fg: (_color: string, text: string) => text,
+      },
+    },
+    ...overrides,
+  };
+
+  return { ctx: ctx as unknown as ExtensionContext, statuses, widgets, notifications };
+}
+
+describe("fa extension contract & UI hooks (Component + Contract + UI/UX)", () => {
+  it("registers bundled astack skills, fpt provider, astack tool, flags, and commands", () => {
+    const mock = createMockExtensionApi();
+    const ext = createFaExtension();
+    ext(mock.pi);
+
+    expect(mock.flags.has("strict")).toBe(true);
+    expect(mock.flags.has("scope")).toBe(true);
+    expect(mock.tools.has("astack")).toBe(true);
+    expect(mock.commands.has("phase")).toBe(true);
+    expect(mock.commands.has("strict")).toBe(true);
+    expect(mock.commands.has("scope")).toBe(true);
+    expect(mock.commands.has("gate")).toBe(true);
+    expect(mock.providers.length).toBeGreaterThanOrEqual(1);
+
+    const discoverHandlers = mock.handlers.get("resources_discover") ?? [];
+    expect(discoverHandlers).toHaveLength(1);
+    const discovered = discoverHandlers[0]!({ type: "resources_discover", cwd: "/repo", reason: "startup" }, {}) as {
+      skillPaths?: string[];
+    };
+    expect(discovered.skillPaths?.[0]).toMatch(/skills$/);
+  });
+
+  it("injects astack_workflow section in before_agent_start and updates TUI status/widget", async () => {
+    const mock = createMockExtensionApi();
+    createFaExtension()(mock.pi);
+    mock.pi.setFlagValue("strict", true);
+
+    const { ctx, statuses, widgets } = createMockContext();
+    for (const h of mock.handlers.get("session_start") ?? []) {
+      await h({ type: "session_start", reason: "startup" }, ctx);
+    }
+
+    expect(statuses.get("fa-astack")).toContain("FRAME");
+    expect(statuses.get("fa-astack")).toContain("STRICT");
+    expect(widgets.get("fa-astack")?.join("\n")).toContain("Frame");
+
+    const promptEvent = {
+      type: "before_agent_start",
+      messageType: "user",
+      prompt: "implement feature",
+      systemPrompt: "",
+      systemPromptOptions: { sections: {} as Record<string, string> },
+    };
+    for (const h of mock.handlers.get("before_agent_start") ?? []) {
+      await h(promptEvent, ctx);
+    }
+    expect(promptEvent.systemPromptOptions.sections.astack_workflow).toContain("frame -> recon -> contract");
+  });
+
+  it("blocks edit/write in strict mode until contract gate is met via tool_call", async () => {
+    const mock = createMockExtensionApi();
+    createFaExtension()(mock.pi);
+    mock.pi.setFlagValue("strict", true);
+
+    const { ctx } = createMockContext();
+    for (const h of mock.handlers.get("session_start") ?? []) {
+      await h({ type: "session_start", reason: "startup" }, ctx);
+    }
+
+    const toolCallHandlers = mock.handlers.get("tool_call") ?? [];
+    const blocked = (await toolCallHandlers[0]!(
+      { type: "tool_call", toolCallId: "1", toolName: "write", input: { path: "src/foo.ts", content: "x" } },
+      ctx,
+    )) as { block?: boolean; reason?: string } | undefined;
+
+    expect(blocked?.block).toBe(true);
+    expect(blocked?.reason).toContain("strict");
+  });
+
+  it("executes all astack tool actions and error paths through full phase loop", async () => {
+    const mock = createMockExtensionApi();
+    createFaExtension()(mock.pi);
+    mock.pi.setFlagValue("strict", true);
+
+    const { ctx, notifications } = createMockContext();
+    for (const h of mock.handlers.get("session_start") ?? []) {
+      await h({ type: "session_start", reason: "startup" }, ctx);
+    }
+
+    const tool = mock.tools.get("astack")!;
+    const exec = (args: Record<string, unknown>) => tool.execute("call-1", args, undefined, undefined, ctx);
+
+    // Validation errors
+    expect(((await exec({ action: "frame" })) as { isError?: boolean }).isError).toBe(true);
+    expect(((await exec({ action: "set_scope", scope: "bad" })) as { isError?: boolean }).isError).toBe(true);
+    expect(((await exec({ action: "recon" })) as { isError?: boolean }).isError).toBe(true);
+    expect(((await exec({ action: "contract" })) as { isError?: boolean }).isError).toBe(true);
+    expect(((await exec({ action: "design" })) as { isError?: boolean }).isError).toBe(true);
+    expect(((await exec({ action: "build" })) as { isError?: boolean }).isError).toBe(true);
+    expect(((await exec({ action: "verify" })) as { isError?: boolean }).isError).toBe(true);
+    expect(((await exec({ action: "unknown_op" })) as { isError?: boolean }).isError).toBe(true);
+
+    // Full loop
+    await exec({
+      action: "frame",
+      scope: "full",
+      goal: "Add feature",
+      observableBehavior: "Feature works",
+      unknowns: ["none"],
+    });
+    await exec({
+      action: "recon",
+      claims: [{ claim: "c1", evidence: "src/a.ts:1", status: "verified" }],
+      baselineCommand: "pnpm test",
+      baselineResult: "10 passing",
+    });
+    await exec({
+      action: "contract",
+      failingCheckCommand: "pnpm test",
+      failingCheckOutput: "FAIL",
+      testPlanPath: "TEST_PLAN.md",
+    });
+    await exec({
+      action: "design",
+      dataShapes: "type X = string",
+      patternRecord: "no smell, no new abstraction",
+    });
+    await exec({
+      action: "build",
+      stepsCompleted: ["implemented X"],
+    });
+    const verified = (await exec({
+      action: "verify",
+      testPlanResults: ["1 Unit: pass"],
+      fullSuiteCommand: "pnpm test",
+      fullSuiteResult: "20 passing",
+      artifactCommand: "node dist/cli.js --help",
+      artifactResult: "exit 0",
+      diffReviewed: true,
+    })) as { content: Array<{ text: string }> };
+    expect(verified.content[0]?.text).toContain("Verify gate recorded");
+
+    const status = (await exec({ action: "status" })) as { content: Array<{ text: string }> };
+    expect(status.content[0]?.text).toContain("verify");
+
+    // Slash commands
+    await mock.commands.get("phase")!.handler("", ctx);
+    await mock.commands.get("phase")!.handler("bogus", ctx);
+    await mock.commands.get("phase")!.handler("build", ctx);
+    await mock.commands.get("gate")!.handler("", ctx);
+    await mock.commands.get("strict")!.handler("off", ctx);
+    await mock.commands.get("strict")!.handler("on", ctx);
+    await mock.commands.get("scope")!.handler("small", ctx);
+    await mock.commands.get("scope")!.handler("invalid", ctx);
+    expect(notifications.length).toBeGreaterThanOrEqual(7);
+
+    // Non-strict tool_call warning notification
+    await mock.commands.get("strict")!.handler("off", ctx);
+    await exec({ action: "set_scope", scope: "qa" });
+    const toolCall = mock.handlers.get("tool_call")![0]!;
+    const warnRes = await toolCall(
+      { type: "tool_call", toolCallId: "2", toolName: "edit", input: { path: "src/x.ts" } },
+      ctx,
+    );
+    expect(warnRes).toBeUndefined();
+    expect(notifications.some((n) => n.type === "warning")).toBe(true);
+
+    // session_tree restoration
+    for (const h of mock.handlers.get("session_tree") ?? []) {
+      await h({ type: "session_tree", newLeafId: null, oldLeafId: null }, ctx);
+    }
+  });
+});

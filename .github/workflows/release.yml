@@ -1,0 +1,52 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 12
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22.19.0"
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile --ignore-scripts
+
+      - name: Build, typecheck, lint, and test
+        run: |
+          pnpm run build
+          pnpm run typecheck
+          pnpm run lint
+          pnpm run test:coverage
+
+      - name: Package release archives
+        run: node scripts/package-release.mjs --out release-artifacts
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: |
+            release-artifacts/fa-v*.tar.gz
+            release-artifacts/fa-v*.zip
+            release-artifacts/SHA256SUMS.txt
+            install.sh
+            install.ps1

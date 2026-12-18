@@ -1,0 +1,468 @@
+{
+  "version": 1,
+  "source": "20 test types supplied by the repository owner",
+  "provenance": "The 20 types, their thresholds, and their tool examples come from the repository owner's testing specification. The selection model, phase mapping, and plan contract are astack's.",
+  "thresholds": {
+    "unitSecondsMax": 10,
+    "smokeSecondsMax": 60,
+    "coverageOverallPercent": 80,
+    "coverageCorePercent": 90,
+    "mutationCorePercent": 80,
+    "performanceP95Ms": 300,
+    "performanceErrorRatePercent": 1,
+    "benchmarkRegressionPercent": 10
+  },
+  "groups": [
+    { "id": "A", "name": "Functional correctness" },
+    { "id": "B", "name": "Advanced and generated testing" },
+    { "id": "C", "name": "Code quality analysis" },
+    { "id": "D", "name": "Performance" },
+    { "id": "E", "name": "User experience" },
+    { "id": "F", "name": "Security" }
+  ],
+  "types": [
+    {
+      "id": 1,
+      "slug": "unit",
+      "name": "Unit tests",
+      "group": "A",
+      "purpose": "Test each pure function and class in isolation. Cover the happy path, edge cases, and error paths. Mock all I/O.",
+      "appliesWhen": [
+        "A module contains logic that runs without a network, database, or clock.",
+        "A bug can be reproduced without the full application."
+      ],
+      "evidence": [
+        "A test file for each function or class with observable behavior.",
+        "Happy path, boundary, and error cases.",
+        "The suite runs under the unit time threshold."
+      ],
+      "tools": ["node:test", "vitest", "jest", "pytest", "go test"],
+      "phases": ["contract", "build", "verify"],
+      "tier": "always",
+      "gate": "required",
+      "skipWhen": ["The repository has no executable logic."],
+      "thresholds": ["unitSecondsMax"]
+    },
+    {
+      "id": 2,
+      "slug": "component",
+      "name": "Component tests",
+      "group": "A",
+      "purpose": "Test each module or service as a whole with its dependencies faked, such as an in-memory database or a mocked HTTP client.",
+      "appliesWhen": [
+        "A module crosses a database, queue, filesystem, or HTTP boundary.",
+        "The wiring between internal parts is the risk."
+      ],
+      "evidence": [
+        "A component test per boundary with fakes at the edge.",
+        "The test runs without a real external service.",
+        "A failing dependency surfaces as the documented error."
+      ],
+      "tools": ["vitest", "jest", "pytest fixtures", "testcontainers", "supertest"],
+      "phases": ["contract", "build", "verify"],
+      "tier": "repo",
+      "gate": "conditional",
+      "skipWhen": ["A pure library has no external boundary."],
+      "thresholds": []
+    },
+    {
+      "id": 3,
+      "slug": "functional",
+      "name": "Functional tests",
+      "group": "A",
+      "purpose": "Test each user-facing feature or API endpoint end to end against a real running instance and a real test database.",
+      "appliesWhen": [
+        "The repository ships a CLI, server, worker, or UI.",
+        "A flow crosses more than one module."
+      ],
+      "evidence": [
+        "A flow test per feature or endpoint against a real instance.",
+        "A test database or container, not a mock of the system under test.",
+        "The assertion checks the user-visible result."
+      ],
+      "tools": ["Playwright", "Cypress", "supertest", "httpx", "testcontainers"],
+      "phases": ["verify"],
+      "tier": "repo",
+      "gate": "conditional",
+      "skipWhen": ["The repository is a library with no runnable surface."],
+      "thresholds": []
+    },
+    {
+      "id": 4,
+      "slug": "contract",
+      "name": "Contract tests",
+      "group": "A",
+      "purpose": "Define consumer-driven contracts or schema validation for every API the project exposes or consumes. A contract break fails CI.",
+      "appliesWhen": [
+        "The project exposes an API.",
+        "The project calls another service or consumes an external schema."
+      ],
+      "evidence": [
+        "A contract or schema test for each boundary.",
+        "Provider verification or schema validation runs in CI.",
+        "A deliberate breaking change fails the check."
+      ],
+      "tools": ["Pact", "OpenAPI", "Schemathesis", "Dredd"],
+      "phases": ["contract", "verify"],
+      "tier": "repo",
+      "gate": "conditional",
+      "skipWhen": ["The project has no API or inter-service boundary."],
+      "thresholds": []
+    },
+    {
+      "id": 5,
+      "slug": "acceptance",
+      "name": "Acceptance tests",
+      "group": "A",
+      "purpose": "Write Given/When/Then scenarios from business requirements, one per acceptance criterion.",
+      "appliesWhen": [
+        "A spec, README, or ticket states acceptance criteria.",
+        "A stakeholder needs behavior described in business terms."
+      ],
+      "evidence": [
+        "A scenario file linked to each criterion.",
+        "The scenario passes on the real or component surface.",
+        "A missing criterion appears as a missing scenario."
+      ],
+      "tools": ["Cucumber", "SpecFlow", "Playwright BDD", "table-driven tests"],
+      "phases": ["frame", "contract", "verify"],
+      "tier": "repo",
+      "gate": "conditional",
+      "skipWhen": ["No written acceptance criteria exist."],
+      "thresholds": []
+    },
+    {
+      "id": 6,
+      "slug": "regression",
+      "name": "Regression tests",
+      "group": "A",
+      "purpose": "Use git log, issues, and TODOs to find known bugs. Reproduce each with a test in the regression folder. Every future fix adds one.",
+      "appliesWhen": [
+        "The repository has a bug history, issue tracker, or TODO list.",
+        "A bug fix changes behavior."
+      ],
+      "evidence": [
+        "A regression/ folder with one test per known bug.",
+        "Each test links to its issue, commit, or TODO.",
+        "Reintroducing the bug fails the test."
+      ],
+      "tools": ["The project test runner", "issue links in test names"],
+      "phases": ["recon", "contract", "verify"],
+      "tier": "always",
+      "gate": "required",
+      "skipWhen": [],
+      "thresholds": []
+    },
+    {
+      "id": 7,
+      "slug": "smoke",
+      "name": "Smoke tests",
+      "group": "A",
+      "purpose": "Run a tiny suite that proves the app boots, the health endpoint responds, the database connects, and 3 to 5 critical flows work. Run it on every deploy.",
+      "appliesWhen": [
+        "The repository has a deployable artifact.",
+        "A deploy needs a fast go or no-go check."
+      ],
+      "evidence": [
+        "A smoke command under the smoke time threshold.",
+        "Boot, health, dependency, and critical flow checks.",
+        "The deploy pipeline runs it and stops on failure."
+      ],
+      "tools": ["shell script", "curl", "Playwright", "testcontainers"],
+      "phases": ["verify"],
+      "tier": "always",
+      "gate": "required",
+      "skipWhen": ["The repository is a library with no deployable artifact."],
+      "thresholds": ["smokeSecondsMax"]
+    },
+    {
+      "id": 8,
+      "slug": "fuzz",
+      "name": "Fuzz tests",
+      "group": "B",
+      "purpose": "Fuzz every parser, input validator, deserializer, and public API input. Include a seed corpus and a time-boxed CI run.",
+      "appliesWhen": [
+        "The code parses untrusted input.",
+        "The code deserializes a file, message, or request body."
+      ],
+      "evidence": [
+        "A fuzz target per parser or boundary.",
+        "A seed corpus committed.",
+        "A time-boxed CI run and a saved crash artifact."
+      ],
+      "tools": ["go fuzz", "Atheris", "Jazzer", "cargo-fuzz", "jsfuzz"],
+      "phases": ["build", "verify"],
+      "tier": "risk",
+      "gate": "conditional",
+      "skipWhen": ["The code does not parse untrusted input."],
+      "thresholds": []
+    },
+    {
+      "id": 9,
+      "slug": "property",
+      "name": "Property-based tests",
+      "group": "B",
+      "purpose": "Test invariants such as round-trip encode and decode, idempotency, sorting, commutativity, and never-negative balances.",
+      "appliesWhen": [
+        "A function has an invariant that examples cannot exhaust.",
+        "A codec, serializer, or state transition has a law."
+      ],
+      "evidence": [
+        "A property test per invariant with a generator.",
+        "Shrinking enabled and a saved failing seed.",
+        "The property runs in CI."
+      ],
+      "tools": ["Hypothesis", "fast-check", "QuickCheck", "jqwik", "proptest"],
+      "phases": ["contract", "build", "verify"],
+      "tier": "risk",
+      "gate": "conditional",
+      "skipWhen": ["No meaningful invariant exists beyond a few examples."],
+      "thresholds": []
+    },
+    {
+      "id": 10,
+      "slug": "mutation",
+      "name": "Mutation tests",
+      "group": "B",
+      "purpose": "Run mutation testing on core modules, report the score, and add tests that kill surviving mutants. Target 80% or better on core logic.",
+      "appliesWhen": [
+        "Core logic has high coverage but unknown assertion strength.",
+        "A correctness bug in the module is expensive."
+      ],
+      "evidence": [
+        "A mutation tool config scoped to core modules.",
+        "A score report at or above the threshold.",
+        "Surviving mutants killed or justified."
+      ],
+      "tools": ["Stryker", "mutmut", "PIT", "cargo-mutants"],
+      "phases": ["verify"],
+      "tier": "risk",
+      "gate": "conditional",
+      "skipWhen": ["The mutation run is too slow for the project and no scheduled job exists."],
+      "thresholds": ["mutationCorePercent"]
+    },
+    {
+      "id": 11,
+      "slug": "formal",
+      "name": "Formal verification",
+      "group": "B",
+      "purpose": "Model the 1 to 3 most critical algorithms or state machines and check their properties with a formal tool or a type-level proof.",
+      "appliesWhen": [
+        "A payment, auth, locking, or protocol path must not fail.",
+        "A state machine has concurrency or ordering risks."
+      ],
+      "evidence": [
+        "A spec or model checked by TLA+, Alloy, Dafny, Kani, CBMC, or Z3.",
+        "A property and a checker run.",
+        "A counterexample path for a bug, or a stated infeasibility with the closest alternative."
+      ],
+      "tools": ["TLA+", "Alloy", "Dafny", "Kani", "CBMC", "Z3"],
+      "phases": ["design", "verify"],
+      "tier": "risk",
+      "gate": "conditional",
+      "skipWhen": [
+        "No critical state machine or concurrency exists.",
+        "No tool fits the stack, with the alternative recorded."
+      ],
+      "thresholds": []
+    },
+    {
+      "id": 12,
+      "slug": "static",
+      "name": "Static analysis",
+      "group": "C",
+      "purpose": "Run deep analyzers and fail CI on new high-severity findings.",
+      "appliesWhen": [
+        "The repository has executable code.",
+        "A language has a strict type checker or security analyzer."
+      ],
+      "evidence": [
+        "An analyzer config committed.",
+        "A CI job runs it.",
+        "Existing findings are baselined and a new high-severity finding fails."
+      ],
+      "tools": ["SonarQube", "CodeQL", "Semgrep", "mypy", "pyright", "tsc --strict", "golangci-lint", "SpotBugs", "Clippy"],
+      "phases": ["verify"],
+      "tier": "always",
+      "gate": "required",
+      "skipWhen": ["The repository has no executable code."],
+      "thresholds": []
+    },
+    {
+      "id": 13,
+      "slug": "lint",
+      "name": "Lint tests",
+      "group": "C",
+      "purpose": "Run a linter and formatter in pre-commit and CI. Add commit message and dependency checks where useful.",
+      "appliesWhen": [
+        "The repository has source or documentation files.",
+        "A team shares a style or commit convention."
+      ],
+      "evidence": [
+        "Linter and formatter configs committed.",
+        "A pre-commit hook and a CI check.",
+        "A deliberately bad file fails."
+      ],
+      "tools": ["ESLint", "Prettier", "Ruff", "Black", "gofmt", "commitlint", "dependency-cruiser"],
+      "phases": ["verify"],
+      "tier": "always",
+      "gate": "required",
+      "skipWhen": [],
+      "thresholds": []
+    },
+    {
+      "id": 14,
+      "slug": "coverage",
+      "name": "Coverage tests",
+      "group": "C",
+      "purpose": "Measure line and branch coverage, enforce overall and core thresholds, and block a drop on a PR.",
+      "appliesWhen": [
+        "The repository has executable code.",
+        "A coverage tool can measure the language."
+      ],
+      "evidence": [
+        "Coverage config with overall and core thresholds.",
+        "HTML and lcov or cobertura artifacts.",
+        "A PR check fails on a drop."
+      ],
+      "tools": ["c8", "istanbul", "coverage.py", "go cover", "tarpaulin", "JaCoCo"],
+      "phases": ["verify"],
+      "tier": "always",
+      "gate": "required",
+      "skipWhen": ["The repository has no executable code."],
+      "thresholds": ["coverageOverallPercent", "coverageCorePercent"]
+    },
+    {
+      "id": 15,
+      "slug": "performance",
+      "name": "Performance tests",
+      "group": "D",
+      "purpose": "Run load, stress, spike, and soak scenarios against SLOs and fail the pipeline when a threshold is violated.",
+      "appliesWhen": [
+        "The project exposes a service or endpoint with a latency or throughput promise.",
+        "A batch job has a completion-time budget."
+      ],
+      "evidence": [
+        "Scenario scripts for load, stress, spike, and soak.",
+        "SLO config with p95 and error rate.",
+        "A scheduled or CI run and a report."
+      ],
+      "tools": ["k6", "Locust", "Gatling", "JMeter", "Artillery"],
+      "phases": ["design", "verify"],
+      "tier": "risk",
+      "gate": "conditional",
+      "skipWhen": ["No service or latency SLO exists."],
+      "thresholds": ["performanceP95Ms", "performanceErrorRatePercent"]
+    },
+    {
+      "id": 16,
+      "slug": "benchmark",
+      "name": "Benchmark tests",
+      "group": "D",
+      "purpose": "Micro-benchmark hot-path functions, store baselines, and flag a regression over the threshold.",
+      "appliesWhen": [
+        "A function is on a measured hot path.",
+        "A performance-sensitive library ships to users."
+      ],
+      "evidence": [
+        "A benchmark file for each hot path.",
+        "A stored baseline.",
+        "A comparison job that fails on a regression over the threshold."
+      ],
+      "tools": ["pytest-benchmark", "JMH", "go bench", "Criterion", "benchmark.js"],
+      "phases": ["build", "verify"],
+      "tier": "risk",
+      "gate": "conditional",
+      "skipWhen": ["No hot path has a measured baseline or performance goal."],
+      "thresholds": ["benchmarkRegressionPercent"]
+    },
+    {
+      "id": 17,
+      "slug": "usability",
+      "name": "Usability tests",
+      "group": "E",
+      "purpose": "Plan moderated usability tests with personas, 5 to 8 task scenarios, task completion, time on task, error rate, and SUS score. Add a moderator script, a feedback form, and automated accessibility checks.",
+      "appliesWhen": [
+        "A user-facing interface has a task a person must complete.",
+        "A change affects onboarding, navigation, or a critical flow."
+      ],
+      "evidence": [
+        "A usability plan with personas, tasks, metrics, script, and form.",
+        "Session notes or a metric summary.",
+        "An axe-core or Lighthouse accessibility report with issues filed."
+      ],
+      "tools": ["axe-core", "Lighthouse", "Maze", "UserTesting"],
+      "phases": ["design", "verify"],
+      "tier": "risk",
+      "gate": "conditional",
+      "skipWhen": ["The project has no user-facing UI. Record the reason."],
+      "thresholds": []
+    },
+    {
+      "id": 18,
+      "slug": "ui",
+      "name": "UI/UX tests",
+      "group": "E",
+      "purpose": "Run automated UI tests, visual regression, responsive breakpoints, cross-browser checks, and a Nielsen heuristic review.",
+      "appliesWhen": [
+        "The project ships a web, mobile, or desktop UI.",
+        "A change affects layout, styling, or an interactive flow."
+      ],
+      "evidence": [
+        "An end-to-end UI suite.",
+        "Visual baselines and a diff report.",
+        "A breakpoint and browser matrix, plus a heuristic checklist."
+      ],
+      "tools": ["Playwright", "Cypress", "Detox", "Percy", "Chromatic"],
+      "phases": ["build", "verify"],
+      "tier": "risk",
+      "gate": "conditional",
+      "skipWhen": ["The project has no UI. Record the reason."],
+      "thresholds": []
+    },
+    {
+      "id": 19,
+      "slug": "penetration",
+      "name": "Penetration tests",
+      "group": "F",
+      "purpose": "Run OWASP Top 10 checks: dependency and secret scans, DAST baseline, authn and authz bypass, injection, XSS, CSRF, SSRF, and rate limits. Add a manual checklist. Test only environments you own or are authorized to test.",
+      "appliesWhen": [
+        "The project exposes a network service or handles auth.",
+        "The project has dependencies or secrets to scan."
+      ],
+      "evidence": [
+        "Dependency, secret, and DAST reports.",
+        "Authz and injection tests where the surface exists.",
+        "A manual checklist and severity-ranked findings."
+      ],
+      "tools": ["npm audit", "pip-audit", "Trivy", "gitleaks", "OWASP ZAP"],
+      "phases": ["verify"],
+      "tier": "risk",
+      "gate": "conditional",
+      "skipWhen": ["No dependency manifest, secret store, or runnable surface exists."],
+      "thresholds": []
+    },
+    {
+      "id": 20,
+      "slug": "threat-model",
+      "name": "Threat modeling",
+      "group": "F",
+      "purpose": "Write THREAT_MODEL.md with STRIDE, a Mermaid data-flow diagram, trust boundaries, assets, threats per component, mitigations, residual risks, and a test link per threat.",
+      "appliesWhen": [
+        "The project handles sensitive data, auth, or money.",
+        "A new trust boundary or external integration appears."
+      ],
+      "evidence": [
+        "THREAT_MODEL.md committed.",
+        "Each threat has a mitigation and a residual risk.",
+        "Each threat links to a covering test or an accepted risk."
+      ],
+      "tools": ["Mermaid", "STRIDE", "threat modeling checklist"],
+      "phases": ["frame", "design", "verify"],
+      "tier": "risk",
+      "gate": "conditional",
+      "skipWhen": ["No sensitive data, trust boundary, or attack surface exists. Record the reason."],
+      "thresholds": []
+    }
+  ]
+}

@@ -1,0 +1,532 @@
+import { existsSync } from "node:fs";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { StringEnum } from "@earendil-works/pi-ai";
+import type { ExtensionAPI, ExtensionContext, ExtensionFactory } from "@earendil-works/pi-coding-agent";
+import { Type } from "typebox";
+import {
+  advancePhase,
+  ASTACK_ENTRY_TYPE,
+  type AstackPhase,
+  type AstackScope,
+  type AstackState,
+  createInitialAstackState,
+  evaluateToolCallPolicy,
+  formatAstackPromptSection,
+  formatAstackStatusBar,
+  formatAstackWidget,
+  getAllowedPhases,
+  reconstructAstackState,
+  recordGateArtifact,
+  setAstackScope,
+  setAstackStrict,
+  type TruthClaim,
+} from "../astack/state.js";
+import { createFptProvider, FPT_PROVIDER_ID } from "../providers/fpt.js";
+import { createAskQuestionTool } from "./ask-question.js";
+
+const __dirname = dirname(fileURLToPath(import.meta.url));
+const DEFAULT_SKILLS_DIR = resolve(__dirname, "..", "..", "skills");
+
+const VALID_SCOPES = ["full", "small", "qa"] as const;
+const VALID_PHASES = ["frame", "recon", "contract", "design", "build", "verify"] as const;
+const VALID_ACTIONS = [
+  "status",
+  "set_scope",
+  "frame",
+  "recon",
+  "contract",
+  "design",
+  "build",
+  "verify",
+] as const;
+
+const TruthClaimSchema = Type.Object({
+  claim: Type.String(),
+  evidence: Type.String(),
+  status: StringEnum(["verified", "false", "unknown"] as const),
+});
+
+const AstackToolParams = Type.Object({
+  action: StringEnum(VALID_ACTIONS),
+  scope: Type.Optional(StringEnum(VALID_SCOPES)),
+  goal: Type.Optional(Type.String({ description: "One-sentence goal (for frame)" })),
+  observableBehavior: Type.Optional(Type.String({ description: "Observable behavior that changes (for frame)" })),
+  unknowns: Type.Optional(Type.Array(Type.String(), { description: "Explicit list of unknowns (for frame)" })),
+  claims: Type.Optional(Type.Array(TruthClaimSchema, { description: "Truth table claims with path:line or command evidence (for recon)" })),
+  baselineCommand: Type.Optional(Type.String({ description: "Baseline test command (for recon)" })),
+  baselineResult: Type.Optional(Type.String({ description: "Baseline test output summary (for recon)" })),
+  skippedReason: Type.Optional(Type.String({ description: "One-line skip reason in small scope (for recon/design)" })),
+  failingCheckCommand: Type.Optional(Type.String({ description: "Command proving the check fails before fix (for contract)" })),
+  failingCheckOutput: Type.Optional(Type.String({ description: "Failing check output summary (for contract)" })),
+  testPlanPath: Type.Optional(Type.String({ description: "Path to TEST_PLAN.md (for contract)" })),
+  dataShapes: Type.Optional(Type.String({ description: "Named data shapes, types, and boundaries (for design)" })),
+  patternRecord: Type.Optional(Type.String({ description: "Chosen pattern or 'no smell, no new abstraction' (for design)" })),
+  stepsCompleted: Type.Optional(Type.Array(Type.String(), { description: "Completed red-green-refactor steps (for build)" })),
+  testPlanResults: Type.Optional(Type.Array(Type.String(), { description: "Executed TEST_PLAN.md row summaries (for verify)" })),
+  fullSuiteCommand: Type.Optional(Type.String({ description: "Full test suite command (for verify)" })),
+  fullSuiteResult: Type.Optional(Type.String({ description: "Full test suite summary (for verify)" })),
+  artifactCommand: Type.Optional(Type.String({ description: "Real artifact command run (for verify)" })),
+  artifactResult: Type.Optional(Type.String({ description: "Real artifact output summary (for verify)" })),
+  diffReviewed: Type.Optional(Type.Boolean({ description: "Whether git diff was reviewed (for verify)" })),
+});
+
+export interface FaExtensionOptions {
+  fptBaseUrl?: string;
+  fptFetchFn?: typeof fetch;
+  skillsDir?: string;
+}
+
+function isValidScope(value: unknown): value is AstackScope {
+  return value === "full" || value === "small" || value === "qa";
+}
+
+function isValidPhase(value: unknown): value is AstackPhase {
+  return (
+    value === "frame" ||
+    value === "recon" ||
+    value === "contract" ||
+    value === "design" ||
+    value === "build" ||
+    value === "verify"
+  );
+}
+
+function nextPhaseAfterGate(state: AstackState, gate: AstackPhase): AstackPhase {
+  const phases = getAllowedPhases(state.scope);
+  const idx = phases.indexOf(gate);
+  if (idx === -1 || idx + 1 >= phases.length) {
+    return state.phase;
+  }
+  return phases[idx + 1] ?? state.phase;
+}
+
+function formatGateSummary(state: AstackState): string {
+  const lines = [
+    `scope=${state.scope} phase=${state.phase} strict=${state.strict}`,
+    `allowed=${getAllowedPhases(state.scope).join(" -> ")}`,
+  ];
+  const g = state.gates;
+  if (g.frame) lines.push(`- frame: ${g.frame.goal} (${g.frame.scope})`);
+  if (g.recon) lines.push(`- recon: ${g.recon.claims.length} claim(s), baseline="${g.recon.baselineCommand}"`);
+  if (g.contract) lines.push(`- contract: ${g.contract.testPlanPath}, check="${g.contract.failingCheckCommand}"`);
+  if (g.design) lines.push(`- design: ${g.design.patternRecord}`);
+  if (g.build) lines.push(`- build: ${g.build.stepsCompleted.length} step(s)`);
+  if (g.verify) lines.push(`- verify: suite="${g.verify.fullSuiteCommand}" -> ${g.verify.fullSuiteResult}`);
+  return lines.join("\n");
+}
+
+export function createFaExtension(options: FaExtensionOptions = {}): ExtensionFactory {
+  const skillsDir = options.skillsDir ?? DEFAULT_SKILLS_DIR;
+
+  return function faExtension(pi: ExtensionAPI): void {
+    let state = createInitialAstackState(false);
+
+    pi.registerFlag("strict", {
+      description: "Enforce astack phase gates by blocking edit/write before Contract",
+      type: "boolean",
+      default: false,
+    });
+
+    pi.registerFlag("scope", {
+      description: "Initial astack workflow scope: full, small, or qa",
+      type: "string",
+      default: "full",
+    });
+
+    pi.registerProvider(
+      createFptProvider({
+        baseUrl: options.fptBaseUrl,
+        fetchFn: options.fptFetchFn,
+      }),
+    );
+
+    pi.on("resources_discover", () => {
+      if (!existsSync(skillsDir)) {
+        return {};
+      }
+      return {
+        skillPaths: [skillsDir],
+      };
+    });
+
+    function syncUi(ctx: ExtensionContext): void {
+      if (!ctx.hasUI) return;
+      ctx.ui.setStatus("fa-astack", formatAstackStatusBar(state));
+      ctx.ui.setWidget("fa-astack", formatAstackWidget(state));
+    }
+
+    function persistAndSync(ctx: ExtensionContext): void {
+      pi.appendEntry(ASTACK_ENTRY_TYPE, state);
+      syncUi(ctx);
+    }
+
+    function restoreFromSession(ctx: ExtensionContext): void {
+      const branch = ctx.sessionManager.getBranch() as Array<{ type: string; customType?: string; data?: unknown }>;
+      const hasSaved = branch.some((e) => e.type === "custom" && e.customType === ASTACK_ENTRY_TYPE);
+      const strictFlag = pi.getFlag("strict") === true;
+      const scopeFlag = pi.getFlag("scope");
+
+      state = reconstructAstackState(branch, strictFlag);
+      if (!hasSaved) {
+        if (strictFlag) state = setAstackStrict(state, true);
+        if (isValidScope(scopeFlag)) state = setAstackScope(state, scopeFlag);
+      }
+      syncUi(ctx);
+    }
+
+    pi.on("session_start", async (_event, ctx) => {
+      restoreFromSession(ctx);
+      if (process.env.PI_OFFLINE === undefined && ctx.modelRegistry && typeof ctx.modelRegistry.getAll === "function") {
+        const hasFpt = ctx.modelRegistry.getAll().some((m) => m.provider === FPT_PROVIDER_ID);
+        if (!hasFpt) {
+          void ctx.modelRegistry.refresh({ providers: [FPT_PROVIDER_ID], allowNetwork: true }).catch(() => {});
+        }
+      }
+    });
+
+    pi.on("session_tree", async (_event, ctx) => {
+      restoreFromSession(ctx);
+    });
+
+    pi.on("before_agent_start", async (event) => {
+      event.systemPromptOptions.sections.astack_workflow = formatAstackPromptSection(state);
+    });
+
+    pi.on("tool_call", async (event, ctx) => {
+      const decision = evaluateToolCallPolicy(
+        state,
+        event.toolName,
+        event.input as Record<string, unknown>,
+        ctx.cwd,
+      );
+      if (!decision.allowed) {
+        return {
+          block: true,
+          reason: decision.reason,
+        };
+      }
+      if (decision.warning && ctx.hasUI) {
+        ctx.ui.notify(decision.warning, "warning");
+      }
+      return undefined;
+    });
+
+    pi.on("input", async (event) => {
+      const match = /^\/grill-me(?:\s+([\s\S]*))?$/.exec(event.text.trim());
+      if (!match) {
+        return { action: "continue" };
+      }
+      const topic = match[1]?.trim();
+      return {
+        action: "transform",
+        text: topic ? `/skill:grill-me ${topic}` : "/skill:grill-me",
+        ...(event.images ? { images: event.images } : {}),
+      };
+    });
+
+    pi.registerTool(createAskQuestionTool());
+
+    pi.registerTool({
+      name: "astack",
+      label: "astack workflow",
+      description:
+        "Record astack phase gate artifacts and advance through Frame -> Recon -> Contract -> Design -> Build -> Verify.",
+      promptSnippet: "astack: Record Frame/Recon/Contract/Design/Build/Verify gate artifacts and track workflow phase",
+      promptGuidelines: [
+        "Always start by calling `astack` with action='frame' to set scope (full, small, or qa), goal, observableBehavior, and unknowns.",
+        "Record each phase gate with the `astack` tool before advancing to the next phase.",
+      ],
+      parameters: AstackToolParams,
+      async execute(_toolCallId, params, _signal, _onUpdate, ctx) {
+        switch (params.action) {
+          case "status": {
+            return {
+              content: [{ type: "text", text: formatGateSummary(state) }],
+              details: { state },
+            };
+          }
+
+          case "set_scope": {
+            if (!params.scope || !isValidScope(params.scope)) {
+              return {
+                content: [{ type: "text", text: "set_scope requires scope: 'full' | 'small' | 'qa'." }],
+                isError: true,
+                details: { state },
+              };
+            }
+            state = setAstackScope(state, params.scope);
+            persistAndSync(ctx);
+            return {
+              content: [{ type: "text", text: `Scope set to "${state.scope}" (phase=${state.phase}).` }],
+              details: { state },
+            };
+          }
+
+          case "frame": {
+            if (!params.goal?.trim() || !params.observableBehavior?.trim()) {
+              return {
+                content: [{ type: "text", text: "frame requires non-empty goal and observableBehavior." }],
+                isError: true,
+                details: { state },
+              };
+            }
+            const scope: AstackScope = isValidScope(params.scope) ? params.scope : state.scope;
+            state = recordGateArtifact(state, "frame", {
+              goal: params.goal.trim(),
+              observableBehavior: params.observableBehavior.trim(),
+              unknowns: params.unknowns ?? [],
+              scope,
+            });
+            const next = nextPhaseAfterGate(state, "frame");
+            const adv = advancePhase(state, next);
+            if (adv.ok) state = adv.state;
+            persistAndSync(ctx);
+            return {
+              content: [{ type: "text", text: `Frame gate recorded. Active phase: ${state.phase} (scope=${state.scope}).` }],
+              details: { state },
+            };
+          }
+
+          case "recon": {
+            const rawClaims = Array.isArray(params.claims) ? params.claims : [];
+            const claims: TruthClaim[] = rawClaims
+              .filter((c) => typeof c.claim === "string" && typeof c.evidence === "string")
+              .map((c) => ({
+                claim: c.claim,
+                evidence: c.evidence,
+                status:
+                  c.status === "verified" || c.status === "false" || c.status === "unknown"
+                    ? c.status
+                    : "unknown",
+              }));
+            const hasBaseline = Boolean(params.baselineCommand?.trim() && params.baselineResult?.trim());
+            const hasSkip = state.scope === "small" && Boolean(params.skippedReason?.trim());
+            if (!hasSkip && (claims.length === 0 || !hasBaseline)) {
+              return {
+                content: [
+                  {
+                    type: "text",
+                    text: "recon requires non-empty claims, baselineCommand, and baselineResult (or skippedReason in small scope).",
+                  },
+                ],
+                isError: true,
+                details: { state },
+              };
+            }
+            state = recordGateArtifact(state, "recon", {
+              claims,
+              baselineCommand: params.baselineCommand?.trim() ?? "skipped",
+              baselineResult: params.baselineResult?.trim() ?? params.skippedReason?.trim() ?? "skipped",
+              skippedReason: params.skippedReason?.trim(),
+            });
+            const next = nextPhaseAfterGate(state, "recon");
+            const adv = advancePhase(state, next);
+            if (adv.ok) state = adv.state;
+            persistAndSync(ctx);
+            return {
+              content: [{ type: "text", text: `Recon gate recorded. Active phase: ${state.phase}.` }],
+              details: { state },
+            };
+          }
+
+          case "contract": {
+            if (!params.failingCheckCommand?.trim() || !params.failingCheckOutput?.trim()) {
+              return {
+                content: [{ type: "text", text: "contract requires failingCheckCommand and failingCheckOutput." }],
+                isError: true,
+                details: { state },
+              };
+            }
+            state = recordGateArtifact(state, "contract", {
+              failingCheckCommand: params.failingCheckCommand.trim(),
+              failingCheckOutput: params.failingCheckOutput.trim(),
+              testPlanPath: params.testPlanPath?.trim() || "TEST_PLAN.md",
+            });
+            const next = nextPhaseAfterGate(state, "contract");
+            const adv = advancePhase(state, next);
+            if (adv.ok) state = adv.state;
+            persistAndSync(ctx);
+            return {
+              content: [{ type: "text", text: `Contract gate recorded. Active phase: ${state.phase}.` }],
+              details: { state },
+            };
+          }
+
+          case "design": {
+            const hasDesign = Boolean(params.dataShapes?.trim() && params.patternRecord?.trim());
+            const hasSkip = state.scope === "small" && Boolean(params.skippedReason?.trim());
+            if (!hasSkip && !hasDesign) {
+              return {
+                content: [
+                  {
+                    type: "text",
+                    text: "design requires dataShapes and patternRecord (or skippedReason in small scope).",
+                  },
+                ],
+                isError: true,
+                details: { state },
+              };
+            }
+            state = recordGateArtifact(state, "design", {
+              dataShapes: params.dataShapes?.trim() ?? "skipped",
+              patternRecord: params.patternRecord?.trim() ?? params.skippedReason?.trim() ?? "no smell, no new abstraction",
+              skippedReason: params.skippedReason?.trim(),
+            });
+            const next = nextPhaseAfterGate(state, "design");
+            const adv = advancePhase(state, next);
+            if (adv.ok) state = adv.state;
+            persistAndSync(ctx);
+            return {
+              content: [{ type: "text", text: `Design gate recorded. Active phase: ${state.phase}.` }],
+              details: { state },
+            };
+          }
+
+          case "build": {
+            if (!params.stepsCompleted || params.stepsCompleted.length === 0) {
+              return {
+                content: [{ type: "text", text: "build requires non-empty stepsCompleted." }],
+                isError: true,
+                details: { state },
+              };
+            }
+            state = recordGateArtifact(state, "build", {
+              stepsCompleted: params.stepsCompleted,
+            });
+            const next = nextPhaseAfterGate(state, "build");
+            const adv = advancePhase(state, next);
+            if (adv.ok) state = adv.state;
+            persistAndSync(ctx);
+            return {
+              content: [{ type: "text", text: `Build gate recorded. Active phase: ${state.phase}.` }],
+              details: { state },
+            };
+          }
+
+          case "verify": {
+            if (
+              !params.fullSuiteCommand?.trim() ||
+              !params.fullSuiteResult?.trim() ||
+              !params.artifactCommand?.trim() ||
+              !params.artifactResult?.trim() ||
+              params.diffReviewed !== true
+            ) {
+              return {
+                content: [
+                  {
+                    type: "text",
+                    text: "verify requires fullSuiteCommand, fullSuiteResult, artifactCommand, artifactResult, and diffReviewed=true.",
+                  },
+                ],
+                isError: true,
+                details: { state },
+              };
+            }
+            state = recordGateArtifact(state, "verify", {
+              testPlanResults: params.testPlanResults ?? [],
+              fullSuiteCommand: params.fullSuiteCommand.trim(),
+              fullSuiteResult: params.fullSuiteResult.trim(),
+              artifactCommand: params.artifactCommand.trim(),
+              artifactResult: params.artifactResult.trim(),
+              diffReviewed: true,
+            });
+            persistAndSync(ctx);
+            return {
+              content: [{ type: "text", text: "Verify gate recorded. All astack gates complete." }],
+              details: { state },
+            };
+          }
+
+          default: {
+            return {
+              content: [
+                {
+                  type: "text",
+                  text: `Unknown astack action "${String(params.action)}". Expected one of: ${VALID_ACTIONS.join(", ")}.`,
+                },
+              ],
+              isError: true,
+              details: { state },
+            };
+          }
+        }
+      },
+    });
+
+    pi.registerCommand("phase", {
+      description: "Show or advance current astack phase (/phase [frame|recon|contract|design|build|verify])",
+      handler: async (args, ctx) => {
+        const trimmed = args.trim();
+        if (!trimmed) {
+          ctx.ui.notify(
+            `Phase: ${state.phase} | Scope: ${state.scope} | Strict: ${state.strict ? "on" : "off"}`,
+            "info",
+          );
+          return;
+        }
+        if (!isValidPhase(trimmed)) {
+          ctx.ui.notify(`Invalid phase "${trimmed}". Valid: ${VALID_PHASES.join(", ")}`, "warning");
+          return;
+        }
+        const res = advancePhase(state, trimmed);
+        if (!res.ok) {
+          ctx.ui.notify(res.reason, "warning");
+          return;
+        }
+        state = res.state;
+        persistAndSync(ctx);
+        ctx.ui.notify(`Advanced to phase: ${state.phase}`, "info");
+      },
+    });
+
+    pi.registerCommand("gate", {
+      description: "Show recorded astack gate artifacts",
+      handler: async (_args, ctx) => {
+        ctx.ui.notify(formatGateSummary(state), "info");
+      },
+    });
+
+    pi.registerCommand("strict", {
+      description: "Toggle or set astack strict write-gating (/strict [on|off])",
+      handler: async (args, ctx) => {
+        const trimmed = args.trim().toLowerCase();
+        let nextStrict = !state.strict;
+        if (trimmed === "on" || trimmed === "true" || trimmed === "1") nextStrict = true;
+        else if (trimmed === "off" || trimmed === "false" || trimmed === "0") nextStrict = false;
+        state = setAstackStrict(state, nextStrict);
+        persistAndSync(ctx);
+        ctx.ui.notify(`astack strict mode: ${state.strict ? "ON" : "OFF"}`, "info");
+      },
+    });
+
+    pi.registerCommand("scope", {
+      description: "Set astack workflow scope (/scope [full|small|qa])",
+      handler: async (args, ctx) => {
+        const trimmed = args.trim().toLowerCase();
+        if (!isValidScope(trimmed)) {
+          ctx.ui.notify(`Current scope: ${state.scope}. Usage: /scope [full|small|qa]`, "info");
+          return;
+        }
+        state = setAstackScope(state, trimmed);
+        persistAndSync(ctx);
+        ctx.ui.notify(`astack scope set to "${state.scope}" (phase=${state.phase})`, "info");
+      },
+    });
+
+    pi.registerCommand("grill-me", {
+      description: "Interview the user one question at a time until shared design understanding",
+      handler: async (args, ctx) => {
+        const topic = args.trim();
+        const prompt = topic ? `/skill:grill-me ${topic}` : "/skill:grill-me";
+        if (ctx.isIdle()) {
+          pi.sendUserMessage(prompt, { expandPromptTemplates: true });
+        } else {
+          pi.sendUserMessage(prompt, { deliverAs: "followUp", expandPromptTemplates: true });
+        }
+      },
+    });
+  };
+}
+
+export default createFaExtension();

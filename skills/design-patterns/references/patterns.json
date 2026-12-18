@@ -1,0 +1,488 @@
+{
+  "version": 1,
+  "source": "https://refactoring.guru/design-patterns/catalog",
+  "provenance": "Paraphrased summaries written for lookup. Each record links to its authoritative RefactoringGuru page. Smell mappings are candidates for a decision, not rules.",
+  "patterns": [
+    {
+      "slug": "factory-method",
+      "name": "Factory Method",
+      "category": "creational",
+      "intent": "Create objects through an interface that subclasses or factories override, so construction logic is separate from use.",
+      "useWhen": [
+        "A class cannot know which concrete type to create until runtime or until it is subclassed.",
+        "Construction logic repeats at call sites that need the same product family.",
+        "Tests need to substitute a product without changing the caller."
+      ],
+      "avoidWhen": [
+        "Only one product type exists and construction is one line.",
+        "The constructor is stable and call sites already name the concrete type clearly."
+      ],
+      "smells": ["switch-statements", "shotgun-surgery"],
+      "testFocus": [
+        "Each product variant is created and works through the common interface.",
+        "The caller does not change when a new product type is added."
+      ],
+      "related": ["abstract-factory", "builder", "template-method"],
+      "url": "https://refactoring.guru/design-patterns/factory-method"
+    },
+    {
+      "slug": "abstract-factory",
+      "name": "Abstract Factory",
+      "category": "creational",
+      "intent": "Create families of related objects without naming their concrete classes.",
+      "useWhen": [
+        "Products come in families that must be used together.",
+        "The client must stay independent of concrete product classes.",
+        "A second product family is planned or already exists."
+      ],
+      "avoidWhen": [
+        "There is one product family.",
+        "Adding a product requires changing the factory interface and every implementation for no present need."
+      ],
+      "smells": ["switch-statements", "shotgun-surgery"],
+      "testFocus": [
+        "Every factory family produces compatible products that pass the same contract tests.",
+        "The client works with any family without changes."
+      ],
+      "related": ["factory-method", "builder"],
+      "url": "https://refactoring.guru/design-patterns/abstract-factory"
+    },
+    {
+      "slug": "builder",
+      "name": "Builder",
+      "category": "creational",
+      "intent": "Construct a complex object step by step so the same process can produce different representations.",
+      "useWhen": [
+        "A constructor takes many optional parameters or a long parameter list.",
+        "Construction has an order or validation that callers must not repeat.",
+        "The same steps build different output formats or test fixtures."
+      ],
+      "avoidWhen": [
+        "The object has two or three required fields and one constructor call.",
+        "A plain options object or named arguments already read clearly."
+      ],
+      "smells": ["long-parameter-list", "data-clumps", "long-method"],
+      "testFocus": [
+        "Each build step is reflected in the result, and one builder produces independent objects.",
+        "Invalid combinations fail at build time with the documented error."
+      ],
+      "related": ["factory-method", "prototype"],
+      "url": "https://refactoring.guru/design-patterns/builder"
+    },
+    {
+      "slug": "prototype",
+      "name": "Prototype",
+      "category": "creational",
+      "intent": "Create new objects by cloning an existing instance instead of constructing from scratch.",
+      "useWhen": [
+        "Construction is expensive or depends on runtime state that is hard to repeat.",
+        "The code needs many independent copies of a configured object.",
+        "A test needs a deep copy of a fixture without sharing nested state."
+      ],
+      "avoidWhen": [
+        "The object graph is shallow and a constructor call is cheap.",
+        "The object holds resources that must not be copied, such as open sockets."
+      ],
+      "smells": ["duplicate-code", "long-parameter-list"],
+      "testFocus": [
+        "A clone has equal values and no shared mutable nested state with the original.",
+        "Mutating the clone does not change the original."
+      ],
+      "related": ["builder", "memento"],
+      "url": "https://refactoring.guru/design-patterns/prototype"
+    },
+    {
+      "slug": "singleton",
+      "name": "Singleton",
+      "category": "creational",
+      "intent": "Keep one instance of a type and provide a controlled access point.",
+      "useWhen": [
+        "One process-wide resource has a real lifecycle, such as a pool or registry, and multiple owners must share it.",
+        "The runtime guarantees one process, and duplication would corrupt state."
+      ],
+      "avoidWhen": [
+        "It is used to avoid passing a dependency. Pass the instance instead.",
+        "Tests need isolation between cases. Global state leaks across tests."
+      ],
+      "smells": [],
+      "testFocus": [
+        "The resource is created once and the same instance is returned.",
+        "Reset between tests is explicit and does not hide shared state."
+      ],
+      "related": ["facade", "flyweight"],
+      "url": "https://refactoring.guru/design-patterns/singleton"
+    },
+    {
+      "slug": "adapter",
+      "name": "Adapter",
+      "category": "structural",
+      "intent": "Convert one interface into another that callers expect.",
+      "useWhen": [
+        "Existing code must use a third-party or legacy type without changing either side.",
+        "Two modules expose the same capability through different shapes.",
+        "A boundary needs one canonical interface for several providers."
+      ],
+      "avoidWhen": [
+        "You control both sides and can change the interface directly.",
+        "The adapter would only rename methods and forward calls with no translation."
+      ],
+      "smells": ["alternative-classes-with-different-interfaces", "incomplete-library-class"],
+      "testFocus": [
+        "The adapter translates values and errors correctly in both directions.",
+        "A failing provider surfaces as the error type callers branch on."
+      ],
+      "related": ["facade", "bridge", "decorator"],
+      "url": "https://refactoring.guru/design-patterns/adapter"
+    },
+    {
+      "slug": "bridge",
+      "name": "Bridge",
+      "category": "structural",
+      "intent": "Separate an abstraction from its implementation so both vary independently.",
+      "useWhen": [
+        "The same abstraction needs several implementations and the combinations are multiplying.",
+        "A class hierarchy is splitting along two axes.",
+        "The implementation must be swappable at runtime."
+      ],
+      "avoidWhen": [
+        "Only one implementation exists.",
+        "Inheritance already handles the variation without a combinatorial explosion."
+      ],
+      "smells": ["parallel-inheritance-hierarchies", "divergent-change", "large-class"],
+      "testFocus": [
+        "The abstraction produces the same contract result with each implementation.",
+        "Swapping the implementation changes behavior without changing the client."
+      ],
+      "related": ["adapter", "strategy"],
+      "url": "https://refactoring.guru/design-patterns/bridge"
+    },
+    {
+      "slug": "composite",
+      "name": "Composite",
+      "category": "structural",
+      "intent": "Compose objects into trees and treat individual objects and groups the same way.",
+      "useWhen": [
+        "The domain is a tree, such as files, menus, UI nodes, or org units.",
+        "Clients must run the same operation on a leaf and a group.",
+        "Nested groups need to aggregate results from their children."
+      ],
+      "avoidWhen": [
+        "The structure is a flat list.",
+        "Leaves and groups genuinely need different operations and a shared interface obscures that."
+      ],
+      "smells": ["long-method", "duplicate-code"],
+      "testFocus": [
+        "A leaf and a composite respond to the same operation.",
+        "Nested composites aggregate results correctly, and empty groups are handled."
+      ],
+      "related": ["decorator", "visitor"],
+      "url": "https://refactoring.guru/design-patterns/composite"
+    },
+    {
+      "slug": "decorator",
+      "name": "Decorator",
+      "category": "structural",
+      "intent": "Add behavior to an object by wrapping it, without changing other objects of the same type.",
+      "useWhen": [
+        "Behavior must be added and removed at runtime, per instance.",
+        "Subclassing for every combination of features would multiply classes.",
+        "Cross-cutting behavior such as logging, retry, or caching belongs around a call."
+      ],
+      "avoidWhen": [
+        "The wrapped interface is large and most methods only forward.",
+        "The behavior is needed by every instance. Put it in the class."
+      ],
+      "smells": ["large-class", "speculative-generality", "divergent-change"],
+      "testFocus": [
+        "The wrapper keeps the interface and adds its behavior per call.",
+        "Wrappers compose in the orders the product supports, and removing one restores the base behavior."
+      ],
+      "related": ["proxy", "adapter", "composite"],
+      "url": "https://refactoring.guru/design-patterns/decorator"
+    },
+    {
+      "slug": "facade",
+      "name": "Facade",
+      "category": "structural",
+      "intent": "Give a subsystem one simple interface.",
+      "useWhen": [
+        "Callers repeat the same sequence of subsystem calls.",
+        "A legacy subsystem needs one stable entry point for new code.",
+        "Tests need a seam that hides a noisy dependency graph."
+      ],
+      "avoidWhen": [
+        "The facade only forwards every call and adds no simplification.",
+        "Callers need the full subsystem API, and the facade becomes a bottleneck."
+      ],
+      "smells": ["message-chains", "inappropriate-intimacy", "middle-man"],
+      "testFocus": [
+        "The facade completes the common use case and reports subsystem errors in the documented shape.",
+        "Callers no longer reach into subsystem internals for the covered flow."
+      ],
+      "related": ["adapter", "mediator"],
+      "url": "https://refactoring.guru/design-patterns/facade"
+    },
+    {
+      "slug": "flyweight",
+      "name": "Flyweight",
+      "category": "structural",
+      "intent": "Share large identical state among many objects to reduce memory.",
+      "useWhen": [
+        "A measured memory profile shows many objects holding identical data.",
+        "The shared state is immutable and separable from per-object state.",
+        "The object count is large enough that duplication costs measurable memory."
+      ],
+      "avoidWhen": [
+        "No measurement shows memory pressure.",
+        "The shared state changes per object or per request."
+      ],
+      "smells": [],
+      "testFocus": [
+        "Objects with equal intrinsic state share one instance, and per-object state stays separate.",
+        "The pool does not grow without bound under the documented eviction policy."
+      ],
+      "related": ["singleton", "composite"],
+      "url": "https://refactoring.guru/design-patterns/flyweight"
+    },
+    {
+      "slug": "proxy",
+      "name": "Proxy",
+      "category": "structural",
+      "intent": "Put a surrogate in front of an object to control access to it.",
+      "useWhen": [
+        "Access needs lazy loading, permissions, rate limits, or lifecycle control.",
+        "A remote object needs a local stand-in with the same interface.",
+        "The added control must be transparent to the caller."
+      ],
+      "avoidWhen": [
+        "The goal is to add behavior without controlling access. Use Decorator.",
+        "The goal is interface translation. Use Adapter."
+      ],
+      "smells": ["lazy-class", "message-chains"],
+      "testFocus": [
+        "The proxy preserves the subject interface and enforces the access rule.",
+        "The subject is created or called only when the policy allows it."
+      ],
+      "related": ["decorator", "adapter", "facade"],
+      "url": "https://refactoring.guru/design-patterns/proxy"
+    },
+    {
+      "slug": "chain-of-responsibility",
+      "name": "Chain of Responsibility",
+      "category": "behavioral",
+      "intent": "Pass a request along a chain of handlers until one handles it.",
+      "useWhen": [
+        "Several handlers may handle a request, and the choice is data-dependent.",
+        "The set or order of handlers must be configurable.",
+        "The sender should not know which handler runs."
+      ],
+      "avoidWhen": [
+        "Exactly one handler is known at the call site.",
+        "A missed request must never be silently dropped, and no terminal handler exists."
+      ],
+      "smells": ["switch-statements", "long-method"],
+      "testFocus": [
+        "The first eligible handler runs, and a request passes on when a handler declines.",
+        "The terminal case is explicit when nothing handles the request."
+      ],
+      "related": ["command", "mediator", "decorator"],
+      "url": "https://refactoring.guru/design-patterns/chain-of-responsibility"
+    },
+    {
+      "slug": "command",
+      "name": "Command",
+      "category": "behavioral",
+      "intent": "Turn a request into an object so it can be queued, logged, retried, or undone.",
+      "useWhen": [
+        "Requests need queueing, scheduling, retry, or audit.",
+        "Undo or redo is a product requirement.",
+        "A caller must be decoupled from the receiver and the timing."
+      ],
+      "avoidWhen": [
+        "A direct method call is synchronous, immediate, and has no history requirement.",
+        "The command would only call one method with no added capability."
+      ],
+      "smells": ["long-parameter-list", "switch-statements"],
+      "testFocus": [
+        "Executing a command performs exactly its effect once.",
+        "Undo restores the prior state when undo is promised, and a failed command does not half-apply."
+      ],
+      "related": ["memento", "strategy"],
+      "url": "https://refactoring.guru/design-patterns/command"
+    },
+    {
+      "slug": "iterator",
+      "name": "Iterator",
+      "category": "behavioral",
+      "intent": "Traverse a collection without exposing how it stores elements.",
+      "useWhen": [
+        "Several traversal orders or collection shapes must share one client loop.",
+        "The collection is lazy, remote, or generated and callers should not know.",
+        "A custom structure needs the language's standard iteration protocol."
+      ],
+      "avoidWhen": [
+        "A built-in array or map already supports the needed loop and order.",
+        "The traversal is one line at one call site."
+      ],
+      "smells": ["message-chains", "inappropriate-intimacy"],
+      "testFocus": [
+        "Every element is visited exactly once in the documented order.",
+        "The iterator handles an empty collection and stops cleanly at the end."
+      ],
+      "related": ["composite", "visitor"],
+      "url": "https://refactoring.guru/design-patterns/iterator"
+    },
+    {
+      "slug": "mediator",
+      "name": "Mediator",
+      "category": "behavioral",
+      "intent": "Centralize communication between objects so they do not reference each other.",
+      "useWhen": [
+        "Many-to-many communication turns every object into a hub.",
+        "A workflow has several participants whose coordination changes often.",
+        "Participants should stay reusable outside one screen or flow."
+      ],
+      "avoidWhen": [
+        "The mediator becomes a god object that holds all business logic.",
+        "Only two participants communicate. A direct call is clearer."
+      ],
+      "smells": ["inappropriate-intimacy", "message-chains", "divergent-change"],
+      "testFocus": [
+        "A participant's event reaches the right peers through the mediator.",
+        "Adding or removing a participant does not require edits to the others."
+      ],
+      "related": ["observer", "facade", "command"],
+      "url": "https://refactoring.guru/design-patterns/mediator"
+    },
+    {
+      "slug": "memento",
+      "name": "Memento",
+      "category": "behavioral",
+      "intent": "Capture an object's state so it can be restored without exposing internals.",
+      "useWhen": [
+        "Undo, rollback, or snapshots are product requirements.",
+        "The state is internal, and copying it through public fields would break encapsulation.",
+        "The snapshot must survive a failed transaction or a crash."
+      ],
+      "avoidWhen": [
+        "The state is large enough that snapshots are expensive and no delta strategy exists.",
+        "The object owns external resources that a snapshot cannot restore."
+      ],
+      "smells": ["inappropriate-intimacy", "temporary-field"],
+      "testFocus": [
+        "Restoring a snapshot reproduces the prior observable state.",
+        "The caretaker cannot read or mutate the snapshot's contents."
+      ],
+      "related": ["command", "prototype"],
+      "url": "https://refactoring.guru/design-patterns/memento"
+    },
+    {
+      "slug": "observer",
+      "name": "Observer",
+      "category": "behavioral",
+      "intent": "Notify subscribers when a subject changes.",
+      "useWhen": [
+        "One event must reach an open-ended set of listeners.",
+        "Listeners are added and removed at runtime.",
+        "The subject should not know the listener types."
+      ],
+      "avoidWhen": [
+        "The set of listeners is fixed and small. Call them directly.",
+        "Notification order or transactional delivery matters and needs a queue."
+      ],
+      "smells": ["message-chains", "inappropriate-intimacy"],
+      "testFocus": [
+        "Every subscriber is notified once per event, and unsubscribe stops delivery.",
+        "A failing subscriber does not block the others, and the error is observable."
+      ],
+      "related": ["mediator", "command"],
+      "url": "https://refactoring.guru/design-patterns/observer"
+    },
+    {
+      "slug": "state",
+      "name": "State",
+      "category": "behavioral",
+      "intent": "Change an object's behavior when its internal state changes by delegating to state objects.",
+      "useWhen": [
+        "Behavior depends on a state value and every method switches on it.",
+        "Transitions are explicit and easy to get wrong.",
+        "The state machine is a domain concept that tests must pin."
+      ],
+      "avoidWhen": [
+        "There are two states and one conditional.",
+        "The state set is open-ended and a data table fits better."
+      ],
+      "smells": ["switch-statements", "long-method", "divergent-change"],
+      "testFocus": [
+        "Each transition moves to the documented state and rejects illegal transitions.",
+        "The client behavior changes with the state without changing the client."
+      ],
+      "related": ["strategy", "command"],
+      "url": "https://refactoring.guru/design-patterns/state"
+    },
+    {
+      "slug": "strategy",
+      "name": "Strategy",
+      "category": "behavioral",
+      "intent": "Define interchangeable algorithms and select one at runtime.",
+      "useWhen": [
+        "Several algorithms solve the same problem and the choice is runtime data.",
+        "A switch on a mode selects behavior in several places.",
+        "Tests need to inject a deterministic algorithm."
+      ],
+      "avoidWhen": [
+        "One algorithm exists and no second one is planned.",
+        "The choice is fixed at compile time and a plain function suffices."
+      ],
+      "smells": ["switch-statements", "shotgun-surgery", "duplicate-code"],
+      "testFocus": [
+        "Each strategy produces its documented result through the same client call.",
+        "Swapping the strategy changes behavior without changing the client."
+      ],
+      "related": ["state", "bridge", "template-method"],
+      "url": "https://refactoring.guru/design-patterns/strategy"
+    },
+    {
+      "slug": "template-method",
+      "name": "Template Method",
+      "category": "behavioral",
+      "intent": "Define the skeleton of an algorithm and let subclasses override steps.",
+      "useWhen": [
+        "Several variants share a fixed sequence with a few differing steps.",
+        "The order of steps is an invariant callers must not reimplement."
+      ],
+      "avoidWhen": [
+        "Composition or a passed function can vary the step without inheritance.",
+        "Subclasses would override most steps, which means the skeleton is wrong."
+      ],
+      "smells": ["duplicate-code", "long-method"],
+      "testFocus": [
+        "Every subclass runs the same step order, and only the documented hooks differ.",
+        "A failing step stops the sequence at the documented point."
+      ],
+      "related": ["strategy", "factory-method"],
+      "url": "https://refactoring.guru/design-patterns/template-method"
+    },
+    {
+      "slug": "visitor",
+      "name": "Visitor",
+      "category": "behavioral",
+      "intent": "Add operations to an object structure without changing its classes.",
+      "useWhen": [
+        "The element hierarchy is stable and new operations keep arriving.",
+        "An operation needs behavior that spans several unrelated element types."
+      ],
+      "avoidWhen": [
+        "The hierarchy changes often. Every new element breaks every visitor.",
+        "A single operation can live as a method or a function over a closed union."
+      ],
+      "smells": ["switch-statements", "feature-envy", "shotgun-surgery"],
+      "testFocus": [
+        "Every element accepts the visitor and dispatches to its own method.",
+        "Adding an operation does not change element classes, and an unknown element fails loudly."
+      ],
+      "related": ["composite", "iterator"],
+      "url": "https://refactoring.guru/design-patterns/visitor"
+    }
+  ]
+}
