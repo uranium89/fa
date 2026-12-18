@@ -88,6 +88,24 @@ describe("OpenCode account auth (Unit + Contract)", () => {
     });
   });
 
+  it("resolves root-relative verification_uri_complete against the console origin", async () => {
+    const fetchMock = vi.fn(async () =>
+      jsonResponse({
+        device_code: "dev-1",
+        user_code: "DTMW-PSCH",
+        verification_uri: "/console/device",
+        verification_uri_complete: "/console/device?user_code=DTMW-PSCH&client_id=opencode-cli",
+        expires_in: 600,
+        interval: 5,
+      }),
+    );
+
+    const device = await requestOpenCodeDeviceCode({ fetchFn: fetchMock as unknown as typeof fetch });
+    expect(device.verificationUriComplete).toBe(
+      "https://opencode.ai/console/device?user_code=DTMW-PSCH&client_id=opencode-cli",
+    );
+  });
+
   it("rejects untrusted or malformed device code responses", async () => {
     const badUri = vi.fn(async () =>
       jsonResponse({
@@ -101,6 +119,19 @@ describe("OpenCode account auth (Unit + Contract)", () => {
     await expect(
       requestOpenCodeDeviceCode({ fetchFn: badUri as unknown as typeof fetch }),
     ).rejects.toThrow(/verification/i);
+
+    const protocolRelative = vi.fn(async () =>
+      jsonResponse({
+        device_code: "dev-1",
+        user_code: "ABCD",
+        verification_uri_complete: "//evil.example/device?code=ABCD",
+        expires_in: 600,
+        interval: 5,
+      }),
+    );
+    await expect(
+      requestOpenCodeDeviceCode({ fetchFn: protocolRelative as unknown as typeof fetch }),
+    ).rejects.toThrow(/Invalid OpenCode device verification URL/);
 
     const missing = vi.fn(async () => jsonResponse({ device_code: "dev-1" }));
     await expect(

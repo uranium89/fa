@@ -105,13 +105,15 @@ function requiredString(record: Record<string, unknown>, field: string): string 
   return value;
 }
 
-function validateVerificationUri(raw: unknown): string {
+function validateVerificationUri(raw: unknown, server: string): string {
   if (typeof raw !== "string" || raw.length === 0) {
     throw new Error("OpenCode device authorization response is missing verification_uri_complete");
   }
   let url: URL;
   try {
-    url = new URL(raw);
+    // OpenCode returns a root-relative path such as /console/device?user_code=...; resolve it
+    // against the configured console origin. Reject protocol-relative URLs ("//host").
+    url = raw.startsWith("/") && !raw.startsWith("//") ? new URL(raw, server) : new URL(raw);
   } catch {
     throw new Error("Invalid OpenCode device verification URL");
   }
@@ -129,11 +131,11 @@ async function readJsonBody(response: Response): Promise<unknown> {
   }
 }
 
-function parseDeviceCodePayload(payload: unknown): OpenCodeDeviceCode {
+function parseDeviceCodePayload(payload: unknown, server: string): OpenCodeDeviceCode {
   if (!isRecord(payload)) throw new Error("Invalid OpenCode device authorization response");
   const deviceCode = requiredString(payload, "device_code");
   const userCode = requiredString(payload, "user_code");
-  const verificationUriComplete = validateVerificationUri(payload.verification_uri_complete);
+  const verificationUriComplete = validateVerificationUri(payload.verification_uri_complete, server);
   const expiresInRaw = payload.expires_in;
   const expiresIn = typeof expiresInRaw === "number" && Number.isFinite(expiresInRaw) && expiresInRaw > 0 ? expiresInRaw : 0;
   if (expiresIn <= 0) throw new Error("Invalid OpenCode device authorization expires_in");
@@ -166,7 +168,7 @@ export async function requestOpenCodeDeviceCode(options: OpenCodeHttpOptions = {
   if (!response.ok) {
     throw new Error(`OpenCode device authorization failed with HTTP ${response.status}`);
   }
-  return parseDeviceCodePayload(await readJsonBody(response));
+  return parseDeviceCodePayload(await readJsonBody(response), server);
 }
 
 function abortableSleep(ms: number, signal?: AbortSignal): Promise<void> {
