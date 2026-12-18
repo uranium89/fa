@@ -55,6 +55,17 @@ fa auth login fpt
 export FPT_API_KEY="your-fpt-api-key"
 ```
 
+With an **OpenCode account** (OpenCode Console and Go catalogs):
+
+```sh
+fa auth login opencode
+# device flow: open the printed URL, enter the code, and `opencode` + `opencode-go` models become available
+fa auth check opencode
+fa auth logout opencode
+```
+
+`fa auth login opencode` works over SSH or headless terminals (it prints the verification URL and code, and opens a browser only in an interactive TTY). It sets `opencode` as the default provider with the first available workspace model; inside a session, `/login opencode` stores the same account credential without changing your defaults. API keys via `OPENCODE_API_KEY` or `/login opencode` remain supported.
+
 You can also connect Anthropic, OpenAI, Google, or other Pi-supported providers via `fa auth login <provider>` or `/login` inside a session. When `~/.fa/agent/` is uninitialized, existing `~/.pi/agent/` credentials and settings are picked up automatically.
 
 ### 2. Start `fa` in Your Project

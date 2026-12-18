@@ -27,6 +27,11 @@ import {
   type TruthClaim,
 } from "../astack/state.js";
 import { createFptProvider, FPT_PROVIDER_ID } from "../providers/fpt.js";
+import {
+  createOpenCodeProvider,
+  OPENCODE_GO_PROVIDER_ID,
+  OPENCODE_PROVIDER_ID,
+} from "../providers/opencode.js";
 import { createAskQuestionTool } from "./ask-question.js";
 import { createFaHeaderFactory } from "./header.js";
 
@@ -102,6 +107,8 @@ const SKILL_SLASH_COMMANDS = [
 export interface FaExtensionOptions {
   fptBaseUrl?: string;
   fptFetchFn?: typeof fetch;
+  opencodeFetchFn?: typeof fetch;
+  agentDir?: string;
   skillsDir?: string;
 }
 
@@ -177,6 +184,20 @@ export function createFaExtension(options: FaExtensionOptions = {}): ExtensionFa
       }),
     );
 
+    pi.registerProvider(
+      createOpenCodeProvider(OPENCODE_PROVIDER_ID, {
+        agentDir: options.agentDir,
+        fetchFn: options.opencodeFetchFn,
+      }),
+    );
+
+    pi.registerProvider(
+      createOpenCodeProvider(OPENCODE_GO_PROVIDER_ID, {
+        agentDir: options.agentDir,
+        fetchFn: options.opencodeFetchFn,
+      }),
+    );
+
     pi.on("resources_discover", () => {
       if (!existsSync(skillsDir)) {
         return {};
@@ -217,9 +238,13 @@ export function createFaExtension(options: FaExtensionOptions = {}): ExtensionFa
         ctx.ui.setHeader(createFaHeaderFactory());
       }
       if (process.env.PI_OFFLINE === undefined && ctx.modelRegistry && typeof ctx.modelRegistry.getAll === "function") {
-        const hasFpt = ctx.modelRegistry.getAll().some((m) => m.provider === FPT_PROVIDER_ID);
-        if (!hasFpt) {
-          void ctx.modelRegistry.refresh({ providers: [FPT_PROVIDER_ID], allowNetwork: true }).catch(() => {});
+        const availableProviders = new Set(ctx.modelRegistry.getAll().map((m) => m.provider));
+        const providersToRefresh: string[] = [];
+        if (!availableProviders.has(FPT_PROVIDER_ID)) providersToRefresh.push(FPT_PROVIDER_ID);
+        if (availableProviders.has(OPENCODE_PROVIDER_ID)) providersToRefresh.push(OPENCODE_PROVIDER_ID);
+        if (availableProviders.has(OPENCODE_GO_PROVIDER_ID)) providersToRefresh.push(OPENCODE_GO_PROVIDER_ID);
+        if (providersToRefresh.length > 0) {
+          void ctx.modelRegistry.refresh({ providers: providersToRefresh, allowNetwork: true }).catch(() => {});
         }
       }
     });

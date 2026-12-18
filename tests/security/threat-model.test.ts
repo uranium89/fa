@@ -48,6 +48,14 @@ describe("threat model checks (Security #20)", () => {
     delete process.env.FPT_API_KEY;
   });
 
+  it("never embeds OpenCode account tokens or API keys in prompt sections", () => {
+    process.env.OPENCODE_API_KEY = "oc_sk_secret_opencode_999";
+    const state = createInitialAstackState(true);
+    const section = formatAstackPromptSection(state);
+    expect(section).not.toContain("oc_sk_secret_opencode_999");
+    delete process.env.OPENCODE_API_KEY;
+  });
+
   it("blocks chained imperative apply and git -C force-push bypasses regardless of strict mode", () => {
     const state = createInitialAstackState(false);
 
