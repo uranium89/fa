@@ -9,7 +9,10 @@ const requiredSkills = [
   "astack",
   "codebase-truth",
   "design-patterns",
+  "devsecops",
+  "gitops",
   "grill-me",
+  "hallmark",
   "test-confidence",
   "test-types",
 ];

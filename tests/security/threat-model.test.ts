@@ -47,4 +47,32 @@ describe("threat model checks (Security #20)", () => {
     expect(section).not.toContain("super-secret-fpt-token-123");
     delete process.env.FPT_API_KEY;
   });
+
+  it("blocks chained imperative apply and git -C force-push bypasses regardless of strict mode", () => {
+    const state = createInitialAstackState(false);
+
+    const chainedApply = evaluateToolCallPolicy(
+      state,
+      "bash",
+      { command: "echo ok && kubectl apply -f k8s/prod.yaml" },
+      "/repo",
+    );
+    expect(chainedApply.allowed).toBe(false);
+
+    const gitFlagBypass = evaluateToolCallPolicy(
+      state,
+      "bash",
+      { command: "git -C /repo push --force origin feat/x" },
+      "/repo",
+    );
+    expect(gitFlagBypass.allowed).toBe(false);
+
+    const traversalEnv = evaluateToolCallPolicy(
+      state,
+      "write",
+      { path: "config/../.env", content: "SECRET=1" },
+      "/repo",
+    );
+    expect(traversalEnv.allowed).toBe(false);
+  });
 });

@@ -5,6 +5,10 @@ import { StringEnum } from "@earendil-works/pi-ai";
 import type { ExtensionAPI, ExtensionContext, ExtensionFactory } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import {
+  detectWorkspaceContext,
+  formatWorkspaceSecuritySummary,
+} from "../astack/gitops-devsecops.js";
+import {
   advancePhase,
   ASTACK_ENTRY_TYPE,
   type AstackPhase,
@@ -63,14 +67,37 @@ const AstackToolParams = Type.Object({
   testPlanPath: Type.Optional(Type.String({ description: "Path to TEST_PLAN.md (for contract)" })),
   dataShapes: Type.Optional(Type.String({ description: "Named data shapes, types, and boundaries (for design)" })),
   patternRecord: Type.Optional(Type.String({ description: "Chosen pattern or 'no smell, no new abstraction' (for design)" })),
+  securityReview: Type.Optional(
+    Type.String({
+      description:
+        "DevSecOps threat & security surface review: authz, input validation, least privilege, secret handling, IaC blast radius, or 'no security surface' (for design)",
+    }),
+  ),
   stepsCompleted: Type.Optional(Type.Array(Type.String(), { description: "Completed red-green-refactor steps (for build)" })),
   testPlanResults: Type.Optional(Type.Array(Type.String(), { description: "Executed TEST_PLAN.md row summaries (for verify)" })),
   fullSuiteCommand: Type.Optional(Type.String({ description: "Full test suite command (for verify)" })),
   fullSuiteResult: Type.Optional(Type.String({ description: "Full test suite summary (for verify)" })),
   artifactCommand: Type.Optional(Type.String({ description: "Real artifact command run (for verify)" })),
   artifactResult: Type.Optional(Type.String({ description: "Real artifact output summary (for verify)" })),
+  securityCheckCommand: Type.Optional(
+    Type.String({ description: "Security/GitOps verification command run, e.g. git diff/secret/audit/IaC lint (for verify)" }),
+  ),
+  securityCheckResult: Type.Optional(
+    Type.String({ description: "Security/GitOps verification result summary (for verify)" }),
+  ),
   diffReviewed: Type.Optional(Type.Boolean({ description: "Whether git diff was reviewed (for verify)" })),
 });
+
+const SKILL_SLASH_COMMANDS = [
+  {
+    name: "grill-me",
+    description: "Interview the user one question at a time until shared design understanding",
+  },
+  {
+    name: "hallmark",
+    description: "Design websites, landing pages, components, or app screens with Hallmark",
+  },
+] as const;
 
 export interface FaExtensionOptions {
   fptBaseUrl?: string;
@@ -111,9 +138,17 @@ function formatGateSummary(state: AstackState): string {
   if (g.frame) lines.push(`- frame: ${g.frame.goal} (${g.frame.scope})`);
   if (g.recon) lines.push(`- recon: ${g.recon.claims.length} claim(s), baseline="${g.recon.baselineCommand}"`);
   if (g.contract) lines.push(`- contract: ${g.contract.testPlanPath}, check="${g.contract.failingCheckCommand}"`);
-  if (g.design) lines.push(`- design: ${g.design.patternRecord}`);
+  if (g.design) {
+    const secNote = g.design.securityReview ? ` | security: ${g.design.securityReview}` : "";
+    lines.push(`- design: ${g.design.patternRecord}${secNote}`);
+  }
   if (g.build) lines.push(`- build: ${g.build.stepsCompleted.length} step(s)`);
-  if (g.verify) lines.push(`- verify: suite="${g.verify.fullSuiteCommand}" -> ${g.verify.fullSuiteResult}`);
+  if (g.verify) {
+    const secCheck = g.verify.securityCheckCommand
+      ? ` | security="${g.verify.securityCheckCommand}" -> ${g.verify.securityCheckResult ?? ""}`
+      : "";
+    lines.push(`- verify: suite="${g.verify.fullSuiteCommand}" -> ${g.verify.fullSuiteResult}${secCheck}`);
+  }
   return lines.join("\n");
 }
 
@@ -193,8 +228,9 @@ export function createFaExtension(options: FaExtensionOptions = {}): ExtensionFa
       restoreFromSession(ctx);
     });
 
-    pi.on("before_agent_start", async (event) => {
-      event.systemPromptOptions.sections.astack_workflow = formatAstackPromptSection(state);
+    pi.on("before_agent_start", async (event, ctx) => {
+      const workspaceContext = detectWorkspaceContext(ctx.cwd);
+      event.systemPromptOptions.sections.astack_workflow = formatAstackPromptSection(state, workspaceContext);
     });
 
     pi.on("before_provider_request", (event, ctx) => {
@@ -210,11 +246,13 @@ export function createFaExtension(options: FaExtensionOptions = {}): ExtensionFa
     });
 
     pi.on("tool_call", async (event, ctx) => {
+      const workspaceContext = detectWorkspaceContext(ctx.cwd);
       const decision = evaluateToolCallPolicy(
         state,
         event.toolName,
         event.input as Record<string, unknown>,
         ctx.cwd,
+        workspaceContext,
       );
       if (!decision.allowed) {
         return {
@@ -229,16 +267,18 @@ export function createFaExtension(options: FaExtensionOptions = {}): ExtensionFa
     });
 
     pi.on("input", async (event) => {
-      const match = /^\/grill-me(?:\s+([\s\S]*))?$/.exec(event.text.trim());
-      if (!match) {
-        return { action: "continue" };
+      const trimmed = event.text.trim();
+      for (const cmd of SKILL_SLASH_COMMANDS) {
+        const match = new RegExp(`^\\/${cmd.name}(?:\\s+([\\s\\S]*))?$`).exec(trimmed);
+        if (!match) continue;
+        const topic = match[1]?.trim();
+        return {
+          action: "transform",
+          text: topic ? `/skill:${cmd.name} ${topic}` : `/skill:${cmd.name}`,
+          ...(event.images ? { images: event.images } : {}),
+        };
       }
-      const topic = match[1]?.trim();
-      return {
-        action: "transform",
-        text: topic ? `/skill:grill-me ${topic}` : "/skill:grill-me",
-        ...(event.images ? { images: event.images } : {}),
-      };
+      return { action: "continue" };
     });
 
     pi.registerTool(createAskQuestionTool());
@@ -370,14 +410,16 @@ export function createFaExtension(options: FaExtensionOptions = {}): ExtensionFa
           }
 
           case "design": {
-            const hasDesign = Boolean(params.dataShapes?.trim() && params.patternRecord?.trim());
+            const hasDesign = Boolean(
+              params.dataShapes?.trim() && params.patternRecord?.trim() && params.securityReview?.trim(),
+            );
             const hasSkip = state.scope === "small" && Boolean(params.skippedReason?.trim());
             if (!hasSkip && !hasDesign) {
               return {
                 content: [
                   {
                     type: "text",
-                    text: "design requires dataShapes and patternRecord (or skippedReason in small scope).",
+                    text: "design requires dataShapes, patternRecord, and securityReview (or skippedReason in small scope).",
                   },
                 ],
                 isError: true,
@@ -387,6 +429,7 @@ export function createFaExtension(options: FaExtensionOptions = {}): ExtensionFa
             state = recordGateArtifact(state, "design", {
               dataShapes: params.dataShapes?.trim() ?? "skipped",
               patternRecord: params.patternRecord?.trim() ?? params.skippedReason?.trim() ?? "no smell, no new abstraction",
+              securityReview: params.securityReview?.trim() ?? params.skippedReason?.trim() ?? "skipped in small scope",
               skippedReason: params.skippedReason?.trim(),
             });
             const next = nextPhaseAfterGate(state, "design");
@@ -426,13 +469,15 @@ export function createFaExtension(options: FaExtensionOptions = {}): ExtensionFa
               !params.fullSuiteResult?.trim() ||
               !params.artifactCommand?.trim() ||
               !params.artifactResult?.trim() ||
+              !params.securityCheckCommand?.trim() ||
+              !params.securityCheckResult?.trim() ||
               params.diffReviewed !== true
             ) {
               return {
                 content: [
                   {
                     type: "text",
-                    text: "verify requires fullSuiteCommand, fullSuiteResult, artifactCommand, artifactResult, and diffReviewed=true.",
+                    text: "verify requires fullSuiteCommand, fullSuiteResult, artifactCommand, artifactResult, securityCheckCommand, securityCheckResult, and diffReviewed=true.",
                   },
                 ],
                 isError: true,
@@ -445,6 +490,8 @@ export function createFaExtension(options: FaExtensionOptions = {}): ExtensionFa
               fullSuiteResult: params.fullSuiteResult.trim(),
               artifactCommand: params.artifactCommand.trim(),
               artifactResult: params.artifactResult.trim(),
+              securityCheckCommand: params.securityCheckCommand.trim(),
+              securityCheckResult: params.securityCheckResult.trim(),
               diffReviewed: true,
             });
             persistAndSync(ctx);
@@ -530,18 +577,28 @@ export function createFaExtension(options: FaExtensionOptions = {}): ExtensionFa
       },
     });
 
-    pi.registerCommand("grill-me", {
-      description: "Interview the user one question at a time until shared design understanding",
-      handler: async (args, ctx) => {
-        const topic = args.trim();
-        const prompt = topic ? `/skill:grill-me ${topic}` : "/skill:grill-me";
-        if (ctx.isIdle()) {
-          pi.sendUserMessage(prompt, { expandPromptTemplates: true });
-        } else {
-          pi.sendUserMessage(prompt, { deliverAs: "followUp", expandPromptTemplates: true });
-        }
+    pi.registerCommand("gitops", {
+      description: "Show detected GitOps/DevSecOps context, branch status, ecosystems, and available scanners",
+      handler: async (_args, ctx) => {
+        const workspaceContext = detectWorkspaceContext(ctx.cwd);
+        ctx.ui.notify(formatWorkspaceSecuritySummary(workspaceContext), "info");
       },
     });
+
+    for (const cmd of SKILL_SLASH_COMMANDS) {
+      pi.registerCommand(cmd.name, {
+        description: cmd.description,
+        handler: async (args, ctx) => {
+          const topic = args.trim();
+          const prompt = topic ? `/skill:${cmd.name} ${topic}` : `/skill:${cmd.name}`;
+          if (ctx.isIdle()) {
+            pi.sendUserMessage(prompt, { expandPromptTemplates: true });
+          } else {
+            pi.sendUserMessage(prompt, { deliverAs: "followUp", expandPromptTemplates: true });
+          }
+        },
+      });
+    }
   };
 }
 

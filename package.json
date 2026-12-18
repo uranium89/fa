@@ -1,6 +1,6 @@
 {
   "name": "fa",
-  "version": "0.1.2",
+  "version": "0.2.0",
   "description": "AI agent toolkit and coding agent CLI based on Pi with default astack workflow and FPT AI Factory provider",
   "type": "module",
   "engines": {
@@ -34,6 +34,7 @@
     "test": "vitest run",
     "test:coverage": "vitest run --coverage",
     "sync:skills": "node scripts/sync-astack-skills.mjs",
+    "sync:hallmark": "node scripts/sync-hallmark-skill.mjs",
     "package:release": "node scripts/package-release.mjs"
   },
   "dependencies": {
