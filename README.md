@@ -33,6 +33,14 @@ curl -fsSL https://raw.githubusercontent.com/uranium89/fa/main/install.sh | sh
 powershell -c "irm https://raw.githubusercontent.com/uranium89/fa/main/install.ps1 | iex"
 ```
 
+**npm (macOS, Linux, Windows):**
+
+```sh
+npm install -g @uranium89/fa
+```
+
+The `fa` command is the same regardless of install method.
+
 Keep `fa` up to date anytime with:
 
 ```sh

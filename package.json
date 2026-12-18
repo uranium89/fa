@@ -1,5 +1,5 @@
 {
-  "name": "fa",
+  "name": "@uranium89/fa",
   "version": "0.3.1",
   "description": "AI agent toolkit and coding agent CLI based on Pi with default astack workflow and FPT AI Factory provider",
   "type": "module",
@@ -7,7 +7,7 @@
     "node": ">=22.19.0"
   },
   "bin": {
-    "fa": "./dist/cli.js"
+    "fa": "dist/cli.js"
   },
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
@@ -27,8 +27,21 @@
     "README.md",
     "LICENSE"
   ],
+  "publishConfig": {
+    "access": "public"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/uranium89/fa.git"
+  },
+  "homepage": "https://github.com/uranium89/fa#readme",
+  "bugs": {
+    "url": "https://github.com/uranium89/fa/issues"
+  },
+  "license": "MIT",
   "scripts": {
     "build": "tsc -p tsconfig.json && node -e \"require('node:fs').chmodSync('dist/cli.js', 0o755)\"",
+    "prepack": "pnpm run build",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "lint": "node scripts/lint-check.mjs",
     "test": "vitest run",

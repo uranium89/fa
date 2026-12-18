@@ -8,6 +8,7 @@ on:
 
 permissions:
   contents: write
+  id-token: write # npm provenance
 
 jobs:
   release:
@@ -26,6 +27,7 @@ jobs:
         with:
           node-version: "22.19.0"
           cache: pnpm
+          registry-url: "https://registry.npmjs.org"
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile --ignore-scripts
@@ -39,6 +41,12 @@ jobs:
 
       - name: Package release archives
         run: node scripts/package-release.mjs --out release-artifacts
+
+      # Requires an NPM_TOKEN repository secret (npm automation token for @uranium89/fa).
+      - name: Publish to npm
+        run: npm publish --provenance --access public
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
 
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
