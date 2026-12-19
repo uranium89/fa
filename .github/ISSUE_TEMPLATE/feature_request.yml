@@ -1,0 +1,35 @@
+name: Feature request
+description: Suggest an improvement for fa
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: What are you trying to do, and what gets in the way?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed solution
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - CLI / TUI
+        - astack workflow
+        - GitOps / DevSecOps guardrails
+        - Providers (FPT, OpenCode, other)
+        - Skills (/grill-me, /hallmark, bundled skills)
+        - Installers / updates
+        - Documentation
+    validations:
+      required: true

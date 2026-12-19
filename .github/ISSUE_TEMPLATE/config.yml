@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Security vulnerability
+    url: https://github.com/uranium89/fa/security/advisories/new
+    about: Report security issues privately. Never open a public issue for them.
+  - name: Documentation
+    url: https://github.com/uranium89/fa#readme
+    about: Installation, providers, astack workflow, and development commands.

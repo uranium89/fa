@@ -1,0 +1,62 @@
+# Changelog
+
+All notable changes to `fa` are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [Unreleased]
+
+### Added
+
+- `fa doctor [--json]`: read-only diagnostics for runtime, agent dir, provider credentials, and workspace/scanners.
+- CI workflow running build, typecheck, lint, and coverage on pull requests and `main`.
+- Security workflow (`pnpm audit --audit-level high`) plus Dependabot updates for npm and GitHub Actions.
+- `SECURITY.md`, `CONTRIBUTING.md`, architecture documentation, and issue templates.
+- npm distribution as `@uranium89/fa` (the unscoped `fa` name is taken).
+
+### Changed
+
+- Release workflow publishes to npm with provenance (`npm publish --provenance`).
+- GitHub Actions are pinned to commit SHAs.
+- Squash auto-merge enabled for pull requests.
+
+### Fixed
+
+- `bin.fa` normalized to `dist/cli.js` so npm no longer strips it on publish.
+
+## [0.3.1] - 2026-12-18
+
+### Fixed
+
+- Resolve relative OpenCode device verification URLs.
+
+## [0.3.0] - 2026-12-18
+
+### Added
+
+- OpenCode account login (device flow) for the `opencode` and `opencode-go` providers.
+
+## [0.2.0] - 2026-12-18
+
+### Added
+
+- GitOps process and DevSecOps guardrails for protected branches, imperative IaC commands, secret file access, and supply chain.
+- `astack` phase gates informed by GitOps/DevSecOps workspace context.
+- Bundled Hallmark UI design skill.
+- README documentation for GitOps/DevSecOps, `astack` gates, and Hallmark.
+
+## [0.1.2] - 2026-12-18
+
+### Changed
+
+- Replaced the Pi startup banner with the custom Fa header.
+
+## [0.1.1] - 2026-12-18
+
+### Fixed
+
+- FPT provider uses `https://token-api.fpt.ai/v1` and parses the FPT models catalog.
+
+## [0.1.0] - 2026-12-18
+
+### Added
+
+- Initial release: coding agent CLI with the `astack` workflow, FPT AI Factory provider, `/grill-me`, and cross-platform installers.

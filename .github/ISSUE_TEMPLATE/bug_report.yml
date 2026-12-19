@@ -1,0 +1,62 @@
+name: Bug report
+description: Report a reproducible problem with fa
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Please do not paste API keys, tokens, or the contents of `auth.json`.
+        Security issues must be reported privately following `SECURITY.md`, not as a public issue.
+  - type: input
+    id: version
+    attributes:
+      label: fa version
+      description: Output of `fa --version`
+      placeholder: 0.3.1
+    validations:
+      required: true
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Platform
+      options:
+        - macOS
+        - Linux
+        - Windows
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: The exact commands or prompts that trigger the problem.
+      placeholder: |
+        1. Run `fa`
+        2. Ask ...
+        3. See error
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual behavior
+    validations:
+      required: true
+  - type: textarea
+    id: doctor
+    attributes:
+      label: fa doctor output
+      description: Paste the output of `fa doctor`. It never prints credential values.
+      render: text
+  - type: textarea
+    id: logs
+    attributes:
+      label: Relevant logs or error output
+      render: text
