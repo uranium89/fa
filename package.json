@@ -48,6 +48,7 @@
     "test:coverage": "vitest run --coverage",
     "sync:skills": "node scripts/sync-astack-skills.mjs",
     "sync:hallmark": "node scripts/sync-hallmark-skill.mjs",
+    "update:pi": "pnpm up @earendil-works/pi-agent-core @earendil-works/pi-ai @earendil-works/pi-coding-agent @earendil-works/pi-tui --ignore-scripts",
     "package:release": "node scripts/package-release.mjs"
   },
   "dependencies": {

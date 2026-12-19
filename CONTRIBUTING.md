@@ -51,6 +51,19 @@ Try your build with `node dist/cli.js doctor` or `node dist/cli.js --version`.
 - Never commit API keys, tokens, `.env` files, or `auth.json`.
 - Report vulnerabilities privately following `SECURITY.md`. Do not open a public issue.
 
+## Weekly upstream updates
+
+`.github/workflows/weekly-update.yml` runs every Monday (and on demand) to update the Pi core packages and sync the bundled astack and Hallmark skills. Reproduce it locally:
+
+```sh
+pnpm run update:pi
+ASTACK_SKILLS_DIR=/path/to/astack/skills pnpm run sync:skills
+pnpm run sync:hallmark
+pnpm run build && pnpm run typecheck && pnpm run lint && pnpm run test:coverage
+```
+
+The workflow opens a PR only when files changed and verification passed. If the `AUTOMATION_TOKEN` secret is configured, the PR triggers CI and auto-merge; with the default `GITHUB_TOKEN`, GitHub suppresses those events and a maintainer must re-run checks.
+
 ## Release
 
 Maintainers:

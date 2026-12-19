@@ -10,12 +10,14 @@ All notable changes to `fa` are documented here. The format follows [Keep a Chan
 - CI workflow running build, typecheck, lint, and coverage on pull requests and `main`.
 - Security workflow (`pnpm audit --audit-level high`) plus Dependabot updates for npm and GitHub Actions.
 - `SECURITY.md`, `CONTRIBUTING.md`, architecture documentation, and issue templates.
+- Weekly upstream update workflow: refreshes Pi core packages and bundled astack/Hallmark skills, verifies them, and opens a PR.
 - npm distribution as `@uranium89/fa` (the unscoped `fa` name is taken).
 
 ### Changed
 
 - Release workflow publishes to npm with provenance (`npm publish --provenance`).
 - GitHub Actions are pinned to commit SHAs.
+- Dependabot no longer manages `@earendil-works/pi-*`; the weekly update workflow does.
 - Squash auto-merge enabled for pull requests.
 
 ### Fixed
