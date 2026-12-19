@@ -4,6 +4,8 @@ All notable changes to `fa` are documented here. The format follows [Keep a Chan
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-19
+
 ### Added
 
 - `fa doctor [--json]`: read-only diagnostics for runtime, agent dir, provider credentials, and workspace/scanners.

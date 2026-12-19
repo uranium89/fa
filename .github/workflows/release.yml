@@ -45,8 +45,14 @@ jobs:
         run: node scripts/package-release.mjs --out release-artifacts
 
       # Requires an NPM_TOKEN repository secret (npm automation token for @uranium89/fa).
+      # Skipping keeps the GitHub release shipping when npm is not configured yet.
       - name: Publish to npm
-        run: npm publish --provenance --access public
+        run: |
+          if [ -z "${NODE_AUTH_TOKEN:-}" ]; then
+            echo "::notice::NPM_TOKEN is not configured; skipping npm publish."
+            exit 0
+          fi
+          npm publish --provenance --access public
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
 

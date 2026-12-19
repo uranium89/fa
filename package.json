@@ -1,6 +1,6 @@
 {
   "name": "@uranium89/fa",
-  "version": "0.3.1",
+  "version": "0.4.0",
   "description": "AI agent toolkit and coding agent CLI based on Pi with default astack workflow and FPT AI Factory provider",
   "type": "module",
   "engines": {
