@@ -44,6 +44,27 @@ jobs:
       - name: Package release archives
         run: node scripts/package-release.mjs --out release-artifacts
 
+      - name: Resolve release tag
+        id: release
+        run: |
+          if [ "${GITHUB_REF_TYPE}" = "tag" ]; then
+            echo "tag=${GITHUB_REF_NAME}" >> "$GITHUB_OUTPUT"
+          else
+            echo "tag=v$(node -pe 'require("./package.json").version')" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5 # v3.0.6
+        with:
+          tag_name: ${{ steps.release.outputs.tag }}
+          generate_release_notes: true
+          files: |
+            release-artifacts/fa-v*.tar.gz
+            release-artifacts/fa-v*.zip
+            release-artifacts/SHA256SUMS.txt
+            install.sh
+            install.ps1
+
       # Requires an NPM_TOKEN repository secret (npm automation token for @uranium89/fa).
       # Skipping keeps the GitHub release shipping when npm is not configured yet.
       - name: Publish to npm
@@ -55,14 +76,3 @@ jobs:
           npm publish --provenance --access public
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
-
-      - name: Publish GitHub Release
-        uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5 # v3.0.6
-        with:
-          generate_release_notes: true
-          files: |
-            release-artifacts/fa-v*.tar.gz
-            release-artifacts/fa-v*.zip
-            release-artifacts/SHA256SUMS.txt
-            install.sh
-            install.ps1
