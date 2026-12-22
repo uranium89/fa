@@ -31,3 +31,6 @@ minimumReleaseAgeExclude:
   - '@earendil-works/pi-schema@1.11.0'
   - '@earendil-works/pi-telemetry@1.11.0'
   - '@earendil-works/pi-tui@1.11.0'
+
+overrides:
+  semver: ^7.8.6
