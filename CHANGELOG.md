@@ -4,6 +4,10 @@ All notable changes to `fa` are documented here. The format follows [Keep a Chan
 
 ## [Unreleased]
 
+### Security
+
+- Override `semver` to `^7.8.6` to resolve the moderate ReDoS advisory (GHSA-rfgr-cjwv-66j6) pulled in transitively via `@earendil-works/pi-coding-agent`.
+
 ### Changed
 
 - Upgraded the `@earendil-works/pi-*` core packages to `^1.11.0`.
