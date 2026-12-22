@@ -215,7 +215,7 @@ pnpm run update:pi        # Update the @earendil-works/pi-* core packages
 pnpm run package:release  # Build fa-v<version>.tar.gz, .zip, and SHA256SUMS.txt
 ```
 
-Dependencies and bundled skills are refreshed by the **Weekly upstream update** workflow (`.github/workflows/weekly-update.yml`) every Monday and on demand from the Actions tab. It updates Pi core, syncs Hallmark, runs the full verification suite, and opens a PR only when something changed and passed.
+Dependencies and bundled skills are refreshed manually by maintainers using the commands above, then merged through a pull request.
 
 ## License
 
