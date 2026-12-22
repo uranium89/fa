@@ -4,6 +4,11 @@ All notable changes to `fa` are documented here. The format follows [Keep a Chan
 
 ## [Unreleased]
 
+### Changed
+
+- Upgraded the `@earendil-works/pi-*` core packages to `^1.11.0`.
+- Removed the Weekly upstream update workflow (`.github/workflows/weekly-update.yml`); Pi core packages and bundled skills are now updated manually with `pnpm run update:pi` and `pnpm run sync:hallmark`.
+
 ## [0.5.0] - 2026-12-22
 
 ### Changed

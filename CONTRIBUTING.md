@@ -51,9 +51,9 @@ Try your build with `node dist/cli.js doctor` or `node dist/cli.js --version`.
 - Never commit API keys, tokens, `.env` files, or `auth.json`.
 - Report vulnerabilities privately following `SECURITY.md`. Do not open a public issue.
 
-## Weekly upstream updates
+## Upstream updates
 
-`.github/workflows/weekly-update.yml` runs every Monday (and on demand) to update the Pi core packages and sync the bundled Hallmark skill. Reproduce it locally:
+Update the Pi core packages and bundled Hallmark skill manually:
 
 ```sh
 pnpm run update:pi
@@ -61,7 +61,7 @@ pnpm run sync:hallmark
 pnpm run build && pnpm run typecheck && pnpm run lint && pnpm run test:coverage
 ```
 
-The workflow opens a PR only when files changed and verification passed. If the `AUTOMATION_TOKEN` secret is configured, the PR triggers CI and auto-merge; with the default `GITHUB_TOKEN`, GitHub suppresses those events and a maintainer must re-run checks.
+Open a pull request only when files changed and verification passed. `pnpm run update:pi` may add freshly published `@earendil-works/pi-*` versions to `minimumReleaseAgeExclude` in `pnpm-workspace.yaml` (pnpm's release-age policy); keep those entries explicit and review them in the PR.
 
 ## Release
 
