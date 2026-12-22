@@ -19,7 +19,6 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
-      ASTACK_REPO_URL: ${{ vars.ASTACK_REPO_URL || 'https://github.com/uranium89/astack.git' }}
       GH_TOKEN: ${{ secrets.AUTOMATION_TOKEN || github.token }}
     steps:
       - name: Checkout
@@ -43,11 +42,6 @@ jobs:
 
       - name: Update Pi core packages
         run: pnpm run update:pi
-
-      - name: Sync astack skills from upstream
-        run: |
-          git clone --depth 1 "$ASTACK_REPO_URL" "$RUNNER_TEMP/astack"
-          ASTACK_SKILLS_DIR="$RUNNER_TEMP/astack/skills" pnpm run sync:skills
 
       - name: Sync Hallmark skill from upstream
         run: pnpm run sync:hallmark
@@ -83,7 +77,6 @@ jobs:
           Automated weekly update of the Pi core packages and bundled skills.
 
           - Pi packages updated via pnpm run update:pi
-          - astack skills synced from $ASTACK_REPO_URL
           - Hallmark synced from nutlope/hallmark
           - Verified in this run: build, typecheck, lint, coverage
 

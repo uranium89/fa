@@ -53,11 +53,10 @@ Try your build with `node dist/cli.js doctor` or `node dist/cli.js --version`.
 
 ## Weekly upstream updates
 
-`.github/workflows/weekly-update.yml` runs every Monday (and on demand) to update the Pi core packages and sync the bundled astack and Hallmark skills. Reproduce it locally:
+`.github/workflows/weekly-update.yml` runs every Monday (and on demand) to update the Pi core packages and sync the bundled Hallmark skill. Reproduce it locally:
 
 ```sh
 pnpm run update:pi
-ASTACK_SKILLS_DIR=/path/to/astack/skills pnpm run sync:skills
 pnpm run sync:hallmark
 pnpm run build && pnpm run typecheck && pnpm run lint && pnpm run test:coverage
 ```
