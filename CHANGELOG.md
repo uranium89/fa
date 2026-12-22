@@ -4,6 +4,10 @@ All notable changes to `fa` are documented here. The format follows [Keep a Chan
 
 ## [Unreleased]
 
+### Changed
+
+- Weekly upstream update workflow no longer syncs `astack` skills from upstream; Pi core and Hallmark updates continue on the same schedule.
+
 ## [0.4.0] - 2026-12-19
 
 ### Added
