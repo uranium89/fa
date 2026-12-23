@@ -64,7 +64,11 @@ export function formatFaHeaderText(theme: HeaderTheme, options: FaHeaderOptions 
       formatHint(theme, modelCycleKey, "to cycle models"),
       formatHint(theme, modelSelectKey, "to select model"),
       formatHint(theme, expandKey, "to collapse startup help"),
-      formatHint(theme, "/", "for commands (/grill-me, /phase, /gate, /scope, /strict, /gitops, /hallmark)"),
+      formatHint(
+        theme,
+        "/",
+        "for commands (/grill-me, /debug, /refactor, /review, /phase, /gate, /scope, /strict, /gitops, /hallmark)",
+      ),
       formatHint(theme, "!", "to run bash"),
     ].join("\n");
 

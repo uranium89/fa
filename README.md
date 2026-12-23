@@ -108,6 +108,9 @@ fa --scope qa
 | Command | What it does |
 | --- | --- |
 | `/grill-me <idea>` | Interviews you one question at a time to clarify requirements, trade-offs, and design decisions |
+| `/debug <issue>` | Systematic root-cause debugging (`reproduce → isolate → hypothesize → minimal fix → regression test`) |
+| `/refactor <target>` | Safe, behavior-preserving refactoring with characterization tests and small green steps |
+| `/review [scope]` | Read-only diff audit with severity-ranked correctness, security/GitOps, and test findings |
 | `/hallmark <prompt>` | Designs new pages, components, or app screens with Hallmark (`redesign <path>` / `audit <path>` also supported) |
 | `/phase [phase]` | Shows or advances the active `astack` phase (`frame`, `recon`, `contract`, `design`, `build`, `verify`) |
 | `/gate` | Displays recorded evidence and gate artifacts for the current task |
@@ -162,6 +165,9 @@ All skills below ship inside `skills/` and are automatically discovered via Pi `
 | --- | --- |
 | `astack` | 6-phase engineering workflow and evidence gates |
 | `codebase-truth` | Verifying behavior from code and execution rather than assumptions |
+| `debug` | Root-cause debugging workflow (repro, isolate, hypothesize, minimal fix, regression lock) |
+| `refactor` | Behavior-preserving refactoring with characterization tests and blast-radius mapping |
+| `review` | Structured read-only code review rubric (correctness, security, tests, scope) |
 | `design-patterns` | Smell- and force-driven architecture and object pattern selection |
 | `test-confidence` | Writing falsifiable checks and avoiding brittle mocks |
 | `test-types` | 20-type verification matrix (`TEST_PLAN.md`) |
@@ -204,6 +210,8 @@ pnpm run build
 pnpm run typecheck
 pnpm run lint
 pnpm run test:coverage
+pnpm run eval:dry          # Offline skill, guardrail, redaction & evidence contract evals
+pnpm run eval:run -- --provider fpt --model <id>   # Live coding eval suite
 ```
 
 Sync upstream skills or build release tarballs/checksums:

@@ -13,9 +13,9 @@ Verification plan for `fa` following the `astack` 20-type matrix.
 
 | # | Type | Status | Command or artifact | Reason |
 | --- | --- | --- | --- | --- |
-| 1 | Unit tests | run | `pnpm test` | Core `astack` state machine, GitOps/DevSecOps guardrails & workspace detection, path classification, `fpt` model parser, OpenCode account device flow/refresh/revoke/storage/catalog filtering, agentDir resolution, `fa update` command routing |
-| 2 | Component tests | run | `pnpm test` | Extension lifecycle hooks, `astack` tools/commands, `fpt` and OpenCode account providers with mocked HTTP, `fa auth login|logout|check opencode` orchestration, `runCli` update dispatch |
-| 3 | Functional tests | run | `pnpm test` | End-to-end `dist/cli.js`, `scripts/package-release.mjs`, and real `sh install.sh` installation from local release tarball |
+| 1 | Unit tests | run | `pnpm test` | Core `astack` state machine, execution tracker & evidence matching, GitOps/DevSecOps guardrails (`bash` + `powershell`), secret redaction & project command detection, path classification, `fpt` model parser, OpenCode account device flow/refresh/revoke/storage/catalog filtering, agentDir resolution, `fa update` command routing |
+| 2 | Component tests | run | `pnpm test` | Extension lifecycle hooks (`tool_result` tracking/redaction, `session_compact`), `astack` tools/commands, `/debug`/`/refactor`/`/review` skill slash commands, `fpt` and OpenCode account providers with mocked HTTP, `fa auth login|logout|check opencode` orchestration, `runCli` update dispatch |
+| 3 | Functional tests | run | `pnpm test && pnpm run eval:dry` | End-to-end `dist/cli.js`, `scripts/package-release.mjs`, real `sh install.sh` installation from local release tarball, and offline coding eval contract suite |
 | 4 | Contract tests | run | `pnpm test` | Pi `ExtensionAPI`/`Provider` contracts, FPT `/v1/models` schema, release tarball + `SHA256SUMS.txt` contract |
 | 5 | Acceptance tests | run | `pnpm test` | Given/When/Then scenarios for `--strict` gating, `small`/`qa` scopes, `fpt` discovery, `~/.pi` fallback, and one-line installer |
 | 6 | Regression tests | run | `pnpm test` | Pins CLI `auth login fpt`, `fa auth login|logout|check opencode`, `PI_CODING_AGENT_DIR` init order, and `fa update` vs `fa update <pkg>` routing |

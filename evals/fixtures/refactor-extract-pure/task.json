@@ -1,0 +1,12 @@
+{
+  "id": "refactor-extract-pure",
+  "category": "refactoring",
+  "prompt": "Use /refactor discipline: extract the tax calculation inside `formatInvoice` into a pure exported function `calculateTax(subtotal, rate)` while keeping existing output identical. Run `node --test`.",
+  "verifyCommand": "node --test",
+  "maxDiffLines": 40,
+  "files": {
+    "package.json": "{\n  \"name\": \"eval-refactor-extract-pure\",\n  \"type\": \"module\",\n  \"scripts\": { \"test\": \"node --test\" }\n}\n",
+    "invoice.js": "export function formatInvoice(items, rate) {\n  const subtotal = items.reduce((sum, item) => sum + item.price * item.qty, 0);\n  const tax = Math.round(subtotal * rate * 100) / 100;\n  const total = Math.round((subtotal + tax) * 100) / 100;\n  return `subtotal=${subtotal.toFixed(2)} tax=${tax.toFixed(2)} total=${total.toFixed(2)}`;\n}\n",
+    "invoice.test.js": "import assert from \"node:assert/strict\";\nimport test from \"node:test\";\nimport { formatInvoice } from \"./invoice.js\";\n\ntest(\"formats invoice totals\", () => {\n  assert.equal(\n    formatInvoice([{ price: 10, qty: 2 }, { price: 5, qty: 1 }], 0.1),\n    \"subtotal=25.00 tax=2.50 total=27.50\"\n  );\n});\n"
+  }
+}

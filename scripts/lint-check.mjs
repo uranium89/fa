@@ -8,11 +8,14 @@ const repoRoot = resolve(__dirname, "..");
 const requiredSkills = [
   "astack",
   "codebase-truth",
+  "debug",
   "design-patterns",
   "devsecops",
   "gitops",
   "grill-me",
   "hallmark",
+  "refactor",
+  "review",
   "test-confidence",
   "test-types",
 ];

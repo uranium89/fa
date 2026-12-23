@@ -5,8 +5,20 @@ import { StringEnum } from "@earendil-works/pi-ai";
 import type { ExtensionAPI, ExtensionContext, ExtensionFactory } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import {
+  createExecutionSummary,
+  EXECUTION_ENTRY_TYPE,
+  type ExecutionSummary,
+  findMatchingCommand,
+  formatSessionExecutionContext,
+  hasGitDiffBeenRun,
+  reconstructExecutionSummary,
+  recordToolExecution,
+  wasFileReadInSession,
+} from "../astack/execution-tracker.js";
+import {
   detectWorkspaceContext,
   formatWorkspaceSecuritySummary,
+  redactSecrets,
 } from "../astack/gitops-devsecops.js";
 import {
   advancePhase,
@@ -102,6 +114,18 @@ const SKILL_SLASH_COMMANDS = [
     name: "hallmark",
     description: "Design websites, landing pages, components, or app screens with Hallmark",
   },
+  {
+    name: "debug",
+    description: "Run systematic root-cause debugging (repro -> isolate -> hypothesize -> minimal fix)",
+  },
+  {
+    name: "refactor",
+    description: "Perform a safe, behavior-preserving refactor with characterization tests",
+  },
+  {
+    name: "review",
+    description: "Review git diff with structured severity, correctness, security, and test findings",
+  },
 ] as const;
 
 export interface FaExtensionOptions {
@@ -136,7 +160,7 @@ function nextPhaseAfterGate(state: AstackState, gate: AstackPhase): AstackPhase 
   return phases[idx + 1] ?? state.phase;
 }
 
-function formatGateSummary(state: AstackState): string {
+function formatGateSummary(state: AstackState, executionSummary?: ExecutionSummary): string {
   const lines = [
     `scope=${state.scope} phase=${state.phase} strict=${state.strict}`,
     `allowed=${getAllowedPhases(state.scope).join(" -> ")}`,
@@ -156,7 +180,45 @@ function formatGateSummary(state: AstackState): string {
       : "";
     lines.push(`- verify: suite="${g.verify.fullSuiteCommand}" -> ${g.verify.fullSuiteResult}${secCheck}`);
   }
+  if (executionSummary) {
+    lines.push(
+      `evidence: ${executionSummary.commands.length} command(s), ${executionSummary.modifiedFiles.length} modified file(s), ${executionSummary.readFiles.length} read file(s)`,
+    );
+  }
   return lines.join("\n");
+}
+
+function collectMissingEvidence(
+  summary: ExecutionSummary,
+  claimedCommands: ReadonlyArray<string>,
+  requireGitDiff = false,
+): string[] {
+  const missing: string[] = [];
+  for (const cmd of claimedCommands) {
+    const trimmed = cmd.trim();
+    if (!trimmed) continue;
+    if (!findMatchingCommand(summary, trimmed).matched) {
+      missing.push(`command not executed in session: "${trimmed}"`);
+    }
+  }
+  if (requireGitDiff && summary.modifiedFiles.length > 0 && !hasGitDiffBeenRun(summary)) {
+    missing.push("`git diff` was not executed after modifying files");
+  }
+  return missing;
+}
+
+function extractTextContent(content: unknown): string {
+  if (!Array.isArray(content)) return "";
+  return content
+    .filter(
+      (part): part is { type: "text"; text: string } =>
+        typeof part === "object" &&
+        part !== null &&
+        (part as { type?: unknown }).type === "text" &&
+        typeof (part as { text?: unknown }).text === "string",
+    )
+    .map((part) => part.text)
+    .join("\n");
 }
 
 export function createFaExtension(options: FaExtensionOptions = {}): ExtensionFactory {
@@ -164,6 +226,7 @@ export function createFaExtension(options: FaExtensionOptions = {}): ExtensionFa
 
   return function faExtension(pi: ExtensionAPI): void {
     let state = createInitialAstackState(false);
+    let executionSummary = createExecutionSummary();
 
     pi.registerFlag("strict", {
       description: "Enforce astack phase gates by blocking edit/write before Contract",
@@ -218,6 +281,10 @@ export function createFaExtension(options: FaExtensionOptions = {}): ExtensionFa
       syncUi(ctx);
     }
 
+    function persistExecution(): void {
+      pi.appendEntry(EXECUTION_ENTRY_TYPE, executionSummary);
+    }
+
     function restoreFromSession(ctx: ExtensionContext): void {
       const branch = ctx.sessionManager.getBranch() as Array<{ type: string; customType?: string; data?: unknown }>;
       const hasSaved = branch.some((e) => e.type === "custom" && e.customType === ASTACK_ENTRY_TYPE);
@@ -225,6 +292,7 @@ export function createFaExtension(options: FaExtensionOptions = {}): ExtensionFa
       const scopeFlag = pi.getFlag("scope");
 
       state = reconstructAstackState(branch, strictFlag);
+      executionSummary = reconstructExecutionSummary(branch);
       if (!hasSaved) {
         if (strictFlag) state = setAstackStrict(state, true);
         if (isValidScope(scopeFlag)) state = setAstackScope(state, scopeFlag);
@@ -253,9 +321,19 @@ export function createFaExtension(options: FaExtensionOptions = {}): ExtensionFa
       restoreFromSession(ctx);
     });
 
+    pi.on("session_compact", async () => {
+      pi.appendEntry(ASTACK_ENTRY_TYPE, state);
+      persistExecution();
+    });
+
     pi.on("before_agent_start", async (event, ctx) => {
       const workspaceContext = detectWorkspaceContext(ctx.cwd);
-      event.systemPromptOptions.sections.astack_workflow = formatAstackPromptSection(state, workspaceContext);
+      const sessionContext = formatSessionExecutionContext(executionSummary);
+      event.systemPromptOptions.sections.astack_workflow = formatAstackPromptSection(
+        state,
+        workspaceContext,
+        sessionContext,
+      );
     });
 
     pi.on("before_provider_request", (event, ctx) => {
@@ -287,6 +365,59 @@ export function createFaExtension(options: FaExtensionOptions = {}): ExtensionFa
       }
       if (decision.warning && ctx.hasUI) {
         ctx.ui.notify(decision.warning, "warning");
+      }
+      if ((event.toolName === "edit" || event.toolName === "write") && ctx.hasUI) {
+        const rawPath = typeof (event.input as Record<string, unknown>).path === "string"
+          ? String((event.input as Record<string, unknown>).path)
+          : "";
+        if (rawPath && existsSync(resolve(ctx.cwd, rawPath)) && !wasFileReadInSession(executionSummary, rawPath, ctx.cwd)) {
+          ctx.ui.notify(`Coding discipline: editing existing file "${rawPath}" before reading it in this session.`, "warning");
+        }
+      }
+      return undefined;
+    });
+
+    pi.on("tool_result", async (event, ctx) => {
+      const input = (event.input ?? {}) as Record<string, unknown>;
+      const rawText = extractTextContent(event.content);
+      executionSummary = recordToolExecution(
+        executionSummary,
+        event.toolName,
+        input,
+        rawText,
+        event.isError === true,
+        ctx.cwd,
+      );
+      if (
+        event.toolName === "read" ||
+        event.toolName === "write" ||
+        event.toolName === "edit" ||
+        event.toolName === "bash" ||
+        event.toolName === "powershell"
+      ) {
+        persistExecution();
+      }
+
+      if (
+        (event.toolName === "bash" || event.toolName === "powershell" || event.toolName === "read") &&
+        Array.isArray(event.content)
+      ) {
+        let totalRedacted = 0;
+        const nextContent = event.content.map((part) => {
+          if (part.type !== "text") return part;
+          const redacted = redactSecrets(part.text);
+          totalRedacted += redacted.redactedCount;
+          return redacted.redactedCount > 0 ? { ...part, text: redacted.text } : part;
+        });
+        if (totalRedacted > 0) {
+          if (ctx.hasUI) {
+            ctx.ui.notify(`DevSecOps guardrail: redacted ${totalRedacted} secret pattern(s) from ${event.toolName} output.`, "warning");
+          }
+          return {
+            content: nextContent,
+            ...(event.structuredContent !== undefined ? { structuredContent: event.structuredContent } : {}),
+          };
+        }
       }
       return undefined;
     });
@@ -323,8 +454,8 @@ export function createFaExtension(options: FaExtensionOptions = {}): ExtensionFa
         switch (params.action) {
           case "status": {
             return {
-              content: [{ type: "text", text: formatGateSummary(state) }],
-              details: { state },
+              content: [{ type: "text", text: formatGateSummary(state, executionSummary) }],
+              details: { state, executionSummary },
             };
           }
 
@@ -395,6 +526,25 @@ export function createFaExtension(options: FaExtensionOptions = {}): ExtensionFa
                 details: { state },
               };
             }
+            let evidenceWarning = "";
+            if (!hasSkip) {
+              const missing = collectMissingEvidence(executionSummary, [params.baselineCommand!.trim()]);
+              if (missing.length > 0) {
+                if (state.strict) {
+                  return {
+                    content: [
+                      {
+                        type: "text",
+                        text: `recon blocked in strict mode — unverified evidence: ${missing.join("; ")}. Run the command first via bash/powershell.`,
+                      },
+                    ],
+                    isError: true,
+                    details: { state, missing },
+                  };
+                }
+                evidenceWarning = ` Warning: ${missing.join("; ")}.`;
+              }
+            }
             state = recordGateArtifact(state, "recon", {
               claims,
               baselineCommand: params.baselineCommand?.trim() ?? "skipped",
@@ -406,7 +556,7 @@ export function createFaExtension(options: FaExtensionOptions = {}): ExtensionFa
             if (adv.ok) state = adv.state;
             persistAndSync(ctx);
             return {
-              content: [{ type: "text", text: `Recon gate recorded. Active phase: ${state.phase}.` }],
+              content: [{ type: "text", text: `Recon gate recorded. Active phase: ${state.phase}.${evidenceWarning}` }],
               details: { state },
             };
           }
@@ -419,6 +569,23 @@ export function createFaExtension(options: FaExtensionOptions = {}): ExtensionFa
                 details: { state },
               };
             }
+            let evidenceWarning = "";
+            const missing = collectMissingEvidence(executionSummary, [params.failingCheckCommand.trim()]);
+            if (missing.length > 0) {
+              if (state.strict) {
+                return {
+                  content: [
+                    {
+                      type: "text",
+                      text: `contract blocked in strict mode — unverified evidence: ${missing.join("; ")}. Run the failing check first via bash/powershell.`,
+                    },
+                  ],
+                  isError: true,
+                  details: { state, missing },
+                };
+              }
+              evidenceWarning = ` Warning: ${missing.join("; ")}.`;
+            }
             state = recordGateArtifact(state, "contract", {
               failingCheckCommand: params.failingCheckCommand.trim(),
               failingCheckOutput: params.failingCheckOutput.trim(),
@@ -429,7 +596,7 @@ export function createFaExtension(options: FaExtensionOptions = {}): ExtensionFa
             if (adv.ok) state = adv.state;
             persistAndSync(ctx);
             return {
-              content: [{ type: "text", text: `Contract gate recorded. Active phase: ${state.phase}.` }],
+              content: [{ type: "text", text: `Contract gate recorded. Active phase: ${state.phase}.${evidenceWarning}` }],
               details: { state },
             };
           }
@@ -509,6 +676,31 @@ export function createFaExtension(options: FaExtensionOptions = {}): ExtensionFa
                 details: { state },
               };
             }
+            let evidenceWarning = "";
+            const missing = collectMissingEvidence(
+              executionSummary,
+              [
+                params.fullSuiteCommand.trim(),
+                params.artifactCommand.trim(),
+                params.securityCheckCommand.trim(),
+              ],
+              true,
+            );
+            if (missing.length > 0) {
+              if (state.strict) {
+                return {
+                  content: [
+                    {
+                      type: "text",
+                      text: `verify blocked in strict mode — unverified evidence: ${missing.join("; ")}. Execute these checks via bash/powershell before completing Verify.`,
+                    },
+                  ],
+                  isError: true,
+                  details: { state, missing },
+                };
+              }
+              evidenceWarning = ` Warning: ${missing.join("; ")}.`;
+            }
             state = recordGateArtifact(state, "verify", {
               testPlanResults: params.testPlanResults ?? [],
               fullSuiteCommand: params.fullSuiteCommand.trim(),
@@ -521,7 +713,7 @@ export function createFaExtension(options: FaExtensionOptions = {}): ExtensionFa
             });
             persistAndSync(ctx);
             return {
-              content: [{ type: "text", text: "Verify gate recorded. All astack gates complete." }],
+              content: [{ type: "text", text: `Verify gate recorded. All astack gates complete.${evidenceWarning}` }],
               details: { state },
             };
           }
@@ -571,7 +763,7 @@ export function createFaExtension(options: FaExtensionOptions = {}): ExtensionFa
     pi.registerCommand("gate", {
       description: "Show recorded astack gate artifacts",
       handler: async (_args, ctx) => {
-        ctx.ui.notify(formatGateSummary(state), "info");
+        ctx.ui.notify(formatGateSummary(state, executionSummary), "info");
       },
     });
 

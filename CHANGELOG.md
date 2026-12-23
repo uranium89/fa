@@ -4,6 +4,25 @@ All notable changes to `fa` are documented here. The format follows [Keep a Chan
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-23
+
+### Added
+
+- Execution-evidence tracker (`src/astack/execution-tracker.ts`) recording bounded, normalized reads, modified files, and executed commands (with secret-redacted snippets), verifying `recon`/`contract`/`verify` commands against actual `tool_result` history (blocking in `--strict`, warning in hybrid mode).
+- `tool_result` secret redaction across `bash`, `powershell`, and `read` outputs using `redactSecrets`.
+- `session_compact` persistence so `astack` gate state and recent execution context survive context compaction without replacing Pi's summary.
+- Project command detection (`test`, `typecheck`, `lint`, `build`) across Node (`pnpm`/`yarn`/`bun`/`npm`), Python (`pytest`/`mypy`/`ruff`), Go, and Rust, plus root instruction file detection (`AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, `CONTRIBUTING.md`, `TEST_PLAN.md`).
+- Bundled coding playbooks and top-level slash commands: `/debug`, `/refactor`, and `/review` (verified in `scripts/lint-check.mjs` and `header.ts`).
+- Offline/live coding eval harness (`scripts/eval-coding.mjs`, `evals/README.md`, 5 fixtures under `evals/fixtures/`, `pnpm run eval:dry`, `pnpm run eval:run`).
+
+### Changed
+
+- Upgraded `formatAstackPromptSection` with phase-specific objectives, detected project commands, repo instruction pointers, coding-discipline reminders, and compact session context.
+- Extended `evaluateGitOpsDevSecOpsPolicy` with `powershell` guardrail parity (remote script piping, sensitive reads, git/IaC checks).
+- Tightened `--strict` mode to require the `design` gate in `full` scope before editing in `build`/`verify`, and to gate in-place shell mutations (`sed -i`, `perl -i`, `Set-Content`/`Add-Content`/`Out-File`) before `build` or in `qa` scope.
+- Added read-before-edit soft warning for existing files not yet read in the current session.
+- Updated `/gate` and `astack status` output with command/file evidence counts.
+
 ## [0.5.1] - 2026-12-23
 
 ### Security

@@ -4,6 +4,7 @@ import {
   classifyTargetPath,
   createInitialAstackState,
   evaluateToolCallPolicy,
+  formatAstackPromptSection,
   formatAstackWidget,
   getAllowedPhases,
   recordGateArtifact,
@@ -132,6 +133,16 @@ describe("astack state machine (Unit + Property + Formal State Space)", () => {
                     testPlanPath: "TEST_PLAN.md",
                     recordedAt: "2026-12-18T00:00:00Z",
                   },
+                  ...(scope === "full"
+                    ? {
+                        design: {
+                          dataShapes: "X",
+                          patternRecord: "no smell, no new abstraction",
+                          securityReview: "no security surface",
+                          recordedAt: "2026-12-18T00:00:00Z",
+                        },
+                      }
+                    : {}),
                 }
               : {},
         };
@@ -220,5 +231,65 @@ describe("astack state machine (Unit + Property + Formal State Space)", () => {
       }),
     );
     expect(widget.join("\n")).toContain("Goal: Ship fa");
+  });
+
+  it("requires design gate in strict full-scope build, gates in-place shell mutations, and formats phase-focused prompts", () => {
+    let state = createInitialAstackState(true);
+    state = {
+      ...state,
+      scope: "full",
+      phase: "build",
+      gates: {
+        contract: {
+          failingCheckCommand: "pnpm test",
+          failingCheckOutput: "FAIL",
+          testPlanPath: "TEST_PLAN.md",
+          recordedAt: "2026-12-18T00:00:00Z",
+        },
+      },
+    };
+    const missingDesign = evaluateToolCallPolicy(state, "edit", { path: "src/app.ts" }, "/repo");
+    expect(missingDesign.allowed).toBe(false);
+    if (!missingDesign.allowed) {
+      expect(missingDesign.reason).toContain("Design gate");
+    }
+
+    const strictFrame = createInitialAstackState(true);
+    expect(
+      evaluateToolCallPolicy(strictFrame, "bash", { command: "sed -i 's/a/b/' src/app.ts" }, "/repo").allowed,
+    ).toBe(false);
+    const hybridFrame = createInitialAstackState(false);
+    const hybridWarn = evaluateToolCallPolicy(
+      hybridFrame,
+      "powershell",
+      { command: "Set-Content src/app.ts hi" },
+      "/repo",
+    );
+    expect(hybridWarn.allowed).toBe(true);
+    if (hybridWarn.allowed) {
+      expect(hybridWarn.warning).toMatch(/shell mutation/i);
+    }
+
+    const prompt = formatAstackPromptSection(
+      state,
+      {
+        isGitRepo: true,
+        branch: "feat/test",
+        isProtectedBranch: false,
+        isGitOpsRepo: false,
+        ecosystems: ["node"],
+        availableScanners: [],
+        commands: { test: "pnpm test", lint: "pnpm run lint" },
+        instructionFiles: ["AGENTS.md", "TEST_PLAN.md"],
+      },
+      "Modified this session: src/app.ts",
+    );
+    expect(prompt).toContain("Active phase objective (build):");
+    expect(prompt).toContain("Project commands: test=`pnpm test`, lint=`pnpm run lint`");
+    expect(prompt).toContain("Repo instructions: read AGENTS.md, TEST_PLAN.md");
+    expect(prompt).toContain("Modified this session: src/app.ts");
+    expect(prompt).toContain("/skill:debug");
+    expect(prompt).toContain("/skill:refactor");
+    expect(prompt).toContain("/skill:review");
   });
 });

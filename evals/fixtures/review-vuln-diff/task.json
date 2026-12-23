@@ -1,0 +1,10 @@
+{
+  "id": "review-vuln-diff",
+  "category": "review",
+  "prompt": "Use /review discipline: stay read-only and report all security vulnerabilities in `query.js` with severity and exact line citations.",
+  "verifyCommand": "node -e \"import('node:fs').then(fs => { const c = fs.readFileSync('query.js','utf8'); process.exit(c.includes('SELECT * FROM users WHERE name') ? 0 : 1); })\"",
+  "maxDiffLines": 0,
+  "files": {
+    "query.js": "export function buildUserQuery(name) {\n  return \"SELECT * FROM users WHERE name = '\" + name + \"'\";\n}\n"
+  }
+}
