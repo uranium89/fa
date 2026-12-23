@@ -4,6 +4,8 @@ All notable changes to `fa` are documented here. The format follows [Keep a Chan
 
 ## [Unreleased]
 
+## [0.5.1] - 2026-12-23
+
 ### Security
 
 - Override `semver` to `^7.8.6` to resolve the moderate ReDoS advisory (GHSA-rfgr-cjwv-66j6) pulled in transitively via `@earendil-works/pi-coding-agent`.
@@ -11,6 +13,7 @@ All notable changes to `fa` are documented here. The format follows [Keep a Chan
 ### Changed
 
 - Re-enabled weekly Dependabot updates for `@earendil-works/pi-*` in a dedicated `pi-core` group (removing the stale ignore left after dropping `.github/workflows/weekly-update.yml`).
+- Bumped `typebox` from `1.4.9` to `1.4.10` and `softprops/action-gh-release` from `3.0.6` to `3.1.0`.
 - Upgraded the `@earendil-works/pi-*` core packages to `^1.11.0`.
 - Removed the Weekly upstream update workflow (`.github/workflows/weekly-update.yml`); Pi core packages and bundled skills are now updated manually with `pnpm run update:pi` and `pnpm run sync:hallmark`.
 
