@@ -9,10 +9,11 @@
 | `src/cli.ts` | Executable entry point (shebang); calls `runCli`. |
 | `src/app.ts` | CLI router: `--version`, self-update, `doctor`, FPT/OpenCode auth, agent dir bootstrap, Pi startup. |
 | `src/commands/doctor.ts` | Read-only diagnostics report (`fa doctor [--json]`). |
-| `src/extension/index.ts` | Pi extension factory: `astack` tool, `/phase`, `/gate`, `/scope`, `/strict`, `/gitops`, `/grill-me`, `/hallmark`, status/header UI. |
+| `src/extension/index.ts` | Pi extension factory: `astack` tool, `tool_result` tracking/redaction, `session_compact` persistence, `/phase`, `/gate`, `/scope`, `/strict`, `/gitops`, `/grill-me`, `/debug`, `/refactor`, `/review`, `/hallmark`, status/header UI. |
 | `src/extension/header.ts`, `src/extension/ask-question.ts` | TUI components. |
-| `src/astack/state.ts` | Phase/scope state machine, gate requirements, strict write gating. |
-| `src/astack/gitops-devsecops.ts` | Workspace detection (branch, ecosystems, scanners) and tool-call guardrails. |
+| `src/astack/state.ts` | Phase/scope state machine, gate requirements, phase-focused prompt section, strict write gating (including shell mutation checks). |
+| `src/astack/execution-tracker.ts` | Bounded, secret-redacted session execution tracker verifying gate evidence commands and preserving post-compaction continuity. |
+| `src/astack/gitops-devsecops.ts` | Workspace detection (branch, ecosystems, project commands, instruction files, scanners), secret redaction, and `bash`/`powershell` guardrails. |
 | `src/providers/fpt.ts` | FPT AI Factory model discovery and provider definition. |
 | `src/providers/opencode.ts` | OpenCode device login, credential storage/refresh, model catalog, provider factory. |
 | `src/config/agent-dir.ts` | Agent dir resolution (`--agent-dir`, `FA_CODING_AGENT_DIR`, `PI_CODING_AGENT_DIR`, `~/.fa/agent`) and `~/.pi` fallback seeding. |
@@ -42,3 +43,4 @@ Vitest suites live in `tests/{unit,component,functional,regression,security}`. `
 - **CLI commands**: intercept in `runCli` before Pi starts (see `doctor`).
 - **Skills**: add `skills/<name>/SKILL.md`; Pi discovers them via `resources_discover`.
 - **Tests**: follow the existing suite category conventions and update `TEST_PLAN.md`.
+- **Coding evals**: run `pnpm run eval:dry` offline or `pnpm run eval:run -- --provider <id> --model <id>` against live models using fixtures in `evals/fixtures/`.

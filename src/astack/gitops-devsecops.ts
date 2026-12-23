@@ -1,6 +1,13 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { basename, delimiter, isAbsolute, join, relative, resolve } from "node:path";
 
+export interface ProjectCommands {
+  test?: string;
+  typecheck?: string;
+  lint?: string;
+  build?: string;
+}
+
 export interface WorkspaceSecurityContext {
   isGitRepo: boolean;
   branch?: string;
@@ -8,6 +15,8 @@ export interface WorkspaceSecurityContext {
   isGitOpsRepo: boolean;
   ecosystems: string[];
   availableScanners: string[];
+  commands?: ProjectCommands;
+  instructionFiles?: string[];
 }
 
 export type SecurityPolicyDecision =
@@ -102,7 +111,16 @@ const KUBECTL_MUTATING_SUBCOMMANDS = new Set([
 
 const HELM_MUTATING_SUBCOMMANDS = new Set(["install", "upgrade", "uninstall", "delete", "rollback"]);
 const TERRAFORM_MUTATING_SUBCOMMANDS = new Set(["apply", "destroy", "import", "taint", "untaint"]);
+const INSTRUCTION_FILE_CANDIDATES = [
+  "AGENTS.md",
+  "CLAUDE.md",
+  "GEMINI.md",
+  "CONTRIBUTING.md",
+  "TEST_PLAN.md",
+] as const;
+
 const FILE_READ_COMMANDS = new Set(["cat", "head", "tail", "less", "more", "sed", "awk", "base64"]);
+const POWERSHELL_READ_COMMANDS = new Set(["get-content", "gc", "cat", "type", "more"]);
 const GIT_GLOBAL_VALUE_FLAGS = new Set(["-C", "-c", "--git-dir", "--work-tree", "--namespace"]);
 
 function readGitBranch(cwd: string): { isGitRepo: boolean; branch?: string } {
@@ -148,7 +166,98 @@ function findInstalledScanners(pathEnv: string): string[] {
   return [...found];
 }
 
-/** Inspect workspace files, git branch, ecosystems, and installed security/GitOps scanners. */
+function detectPackageManager(entrySet: ReadonlySet<string>): "pnpm" | "yarn" | "bun" | "npm" {
+  if (entrySet.has("pnpm-lock.yaml")) return "pnpm";
+  if (entrySet.has("yarn.lock")) return "yarn";
+  if (entrySet.has("bun.lockb") || entrySet.has("bun.lock")) return "bun";
+  return "npm";
+}
+
+function formatPmScript(pm: "pnpm" | "yarn" | "bun" | "npm", scriptName: string): string {
+  if (scriptName === "test") return pm === "npm" ? "npm test" : `${pm} test`;
+  return pm === "yarn" ? `yarn ${scriptName}` : `${pm} run ${scriptName}`;
+}
+
+function detectNodeCommands(cwd: string, entrySet: ReadonlySet<string>): ProjectCommands {
+  const commands: ProjectCommands = {};
+  const pkgPath = join(cwd, "package.json");
+  if (!existsSync(pkgPath)) return commands;
+
+  try {
+    const raw = readFileSync(pkgPath, "utf8");
+    const parsed: unknown = JSON.parse(raw);
+    if (typeof parsed !== "object" || parsed === null || !("scripts" in parsed)) return commands;
+    const scripts = (parsed as { scripts?: unknown }).scripts;
+    if (typeof scripts !== "object" || scripts === null) return commands;
+    const scriptMap = scripts as Record<string, unknown>;
+    const pm = detectPackageManager(entrySet);
+
+    if (typeof scriptMap.test === "string" && scriptMap.test.trim()) {
+      commands.test = formatPmScript(pm, "test");
+    }
+    if (typeof scriptMap.typecheck === "string" && scriptMap.typecheck.trim()) {
+      commands.typecheck = formatPmScript(pm, "typecheck");
+    } else if (typeof scriptMap.check === "string" && scriptMap.check.trim()) {
+      commands.typecheck = formatPmScript(pm, "check");
+    }
+    if (typeof scriptMap.lint === "string" && scriptMap.lint.trim()) {
+      commands.lint = formatPmScript(pm, "lint");
+    }
+    if (typeof scriptMap.build === "string" && scriptMap.build.trim()) {
+      commands.build = formatPmScript(pm, "build");
+    }
+  } catch {
+    // Ignore malformed package.json during passive workspace inspection.
+  }
+  return commands;
+}
+
+function detectPythonCommands(cwd: string, entrySet: ReadonlySet<string>): ProjectCommands {
+  const commands: ProjectCommands = {};
+  if (!entrySet.has("pyproject.toml")) return commands;
+
+  try {
+    const content = readFileSync(join(cwd, "pyproject.toml"), "utf8");
+    if (/\bpytest\b/i.test(content)) commands.test = "pytest";
+    if (/\bmypy\b/i.test(content)) commands.typecheck = "mypy .";
+    if (/\bruff\b/i.test(content)) commands.lint = "ruff check .";
+  } catch {
+    // Ignore unreadable pyproject.toml.
+  }
+  return commands;
+}
+
+function detectProjectCommands(cwd: string, entrySet: ReadonlySet<string>): ProjectCommands {
+  const commands: ProjectCommands = {};
+
+  if (entrySet.has("package.json")) {
+    Object.assign(commands, detectNodeCommands(cwd, entrySet));
+  }
+  if (entrySet.has("pyproject.toml")) {
+    const py = detectPythonCommands(cwd, entrySet);
+    if (!commands.test && py.test) commands.test = py.test;
+    if (!commands.typecheck && py.typecheck) commands.typecheck = py.typecheck;
+    if (!commands.lint && py.lint) commands.lint = py.lint;
+  }
+  if (entrySet.has("go.mod")) {
+    if (!commands.test) commands.test = "go test ./...";
+    if (!commands.lint) commands.lint = "go vet ./...";
+    if (!commands.build) commands.build = "go build ./...";
+  }
+  if (entrySet.has("Cargo.toml")) {
+    if (!commands.test) commands.test = "cargo test";
+    if (!commands.lint) commands.lint = "cargo clippy";
+    if (!commands.build) commands.build = "cargo check";
+  }
+
+  return commands;
+}
+
+function detectInstructionFiles(entrySet: ReadonlySet<string>): string[] {
+  return INSTRUCTION_FILE_CANDIDATES.filter((file) => entrySet.has(file));
+}
+
+/** Inspect workspace files, git branch, ecosystems, project commands, and installed scanners. */
 export function detectWorkspaceContext(
   cwd: string,
   pathEnv: string = process.env.PATH ?? "",
@@ -161,6 +270,8 @@ export function detectWorkspaceContext(
       isGitOpsRepo: false,
       ecosystems: [],
       availableScanners: findInstalledScanners(pathEnv),
+      commands: {},
+      instructionFiles: [],
     };
   }
 
@@ -235,6 +346,8 @@ export function detectWorkspaceContext(
     isGitOpsRepo,
     ecosystems,
     availableScanners: findInstalledScanners(pathEnv),
+    commands: detectProjectCommands(cwd, entrySet),
+    instructionFiles: detectInstructionFiles(entrySet),
   };
 }
 
@@ -275,6 +388,24 @@ function detectHardcodedSecret(text: string): string | undefined {
     }
   }
   return undefined;
+}
+
+/** Redact known secret/token patterns from tool outputs before exposing them to model context or logs. */
+export function redactSecrets(text: string): { text: string; redactedCount: number } {
+  if (!text) return { text, redactedCount: 0 };
+  let output = text;
+  let redactedCount = 0;
+
+  for (const pattern of SECRET_PATTERNS) {
+    const flags = pattern.regex.flags.includes("g") ? pattern.regex.flags : `${pattern.regex.flags}g`;
+    const globalRegex = new RegExp(pattern.regex.source, flags);
+    output = output.replace(globalRegex, () => {
+      redactedCount += 1;
+      return `[REDACTED:${pattern.label}]`;
+    });
+  }
+
+  return { text: output, redactedCount };
 }
 
 function extractWrittenText(toolName: string, input: Record<string, unknown>): string {
@@ -498,16 +629,18 @@ function evaluateGitCommand(args: string[], context?: WorkspaceSecurityContext):
   return { allowed: true };
 }
 
-function evaluateBashSegment(
+function evaluateShellSegment(
   segment: string,
   cwd: string,
-  context?: WorkspaceSecurityContext,
+  context: WorkspaceSecurityContext | undefined,
+  shell: "bash" | "powershell",
 ): SecurityPolicyDecision {
   const rawTokens = tokenizeSegment(segment);
   const tokens = stripEnvAssignments(rawTokens);
   if (tokens.length === 0) return { allowed: true };
 
-  const cmd = basename(tokens[0] ?? "");
+  const rawCmd = basename(tokens[0] ?? "");
+  const cmd = shell === "powershell" ? rawCmd.toLowerCase() : rawCmd;
   const args = tokens.slice(1);
   const hasDryRun = args.some((a) => a === "--dry-run" || a.startsWith("--dry-run="));
 
@@ -555,19 +688,36 @@ function evaluateBashSegment(
     }
   }
 
-  if (FILE_READ_COMMANDS.has(cmd)) {
+  const isReadCmd =
+    shell === "powershell" ? POWERSHELL_READ_COMMANDS.has(cmd) : FILE_READ_COMMANDS.has(cmd);
+  if (isReadCmd) {
     for (const arg of args) {
       if (arg.startsWith("-")) continue;
       if (isSensitiveFilePath(arg, cwd)) {
         return {
           allowed: false,
-          reason: `DevSecOps guardrail: reading sensitive file "${arg}" via "${cmd}" is blocked to prevent secret exposure.`,
+          reason: `DevSecOps guardrail: reading sensitive file "${arg}" via "${rawCmd}" is blocked to prevent secret exposure.`,
         };
       }
     }
   }
 
   return { allowed: true };
+}
+
+function hasRemoteScriptPipe(command: string, shell: "bash" | "powershell"): boolean {
+  if (/\b(curl|wget)\b[^\n|]*\|\s*(env\s+)?(sh|bash|zsh|dash|pwsh|powershell)\b/i.test(command)) {
+    return true;
+  }
+  if (shell === "powershell") {
+    if (/\b(irm|invoke-restmethod|iwr|invoke-webrequest)\b[^\n|]*\|\s*(iex|invoke-expression)\b/i.test(command)) {
+      return true;
+    }
+    if (/\b(iex|invoke-expression)\s*\([^)]*\b(irm|invoke-restmethod|iwr|invoke-webrequest)\b/i.test(command)) {
+      return true;
+    }
+  }
+  return false;
 }
 
 /**
@@ -579,11 +729,11 @@ export function evaluateGitOpsDevSecOpsPolicy(
   cwd: string,
   context?: WorkspaceSecurityContext,
 ): SecurityPolicyDecision {
-  if (toolName === "bash") {
+  if (toolName === "bash" || toolName === "powershell") {
     const command = typeof input.command === "string" ? input.command : "";
     if (!command.trim()) return { allowed: true };
 
-    if (/\b(curl|wget)\b[^\n|]*\|\s*(env\s+)?(sh|bash|zsh|dash|pwsh|powershell)\b/i.test(command)) {
+    if (hasRemoteScriptPipe(command, toolName)) {
       return {
         allowed: false,
         reason: "DevSecOps guardrail: piping remote scripts directly to a shell interpreter is blocked.",
@@ -591,7 +741,7 @@ export function evaluateGitOpsDevSecOpsPolicy(
     }
 
     for (const segment of splitCommandSegments(command)) {
-      const res = evaluateBashSegment(segment, cwd, context);
+      const res = evaluateShellSegment(segment, cwd, context, toolName);
       if (!res.allowed) return res;
     }
 

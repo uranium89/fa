@@ -250,6 +250,24 @@ export type ToolCallPolicyDecision =
   | { allowed: true; warning?: string }
   | { allowed: false; reason: string };
 
+const PHASE_OBJECTIVES: Record<AstackPhase, string> = {
+  frame: "State one-sentence goal, observable behavior, unknowns, and scope (`full`, `small`, or `qa`); call `astack` action='frame'.",
+  recon: "Verify code claims with `path:line` or executed commands, run the baseline test suite, then call `astack` action='recon'.",
+  contract: "Write the failing check and update `TEST_PLAN.md`, run the check to observe failure, then call `astack` action='contract'.",
+  design: "Name data shapes, pattern choice (or 'no smell, no new abstraction'), and DevSecOps `securityReview`; call `astack` action='design'.",
+  build: "Implement minimal red-green-refactor steps within the mapped blast radius, keeping the suite green; call `astack` action='build'.",
+  verify: "Execute `TEST_PLAN.md` rows, full suite, real artifact, security check, and `git diff`; call `astack` action='verify'.",
+};
+
+function detectShellSourceMutation(command: string): boolean {
+  if (!command.trim()) return false;
+  return (
+    /\bsed\s+-i(?:\b|['"])/.test(command) ||
+    /\bperl\s+-[a-z]*i[a-z]*p?\b/.test(command) ||
+    /\bSet-Content\b|\bAdd-Content\b|\bOut-File\b/i.test(command)
+  );
+}
+
 export function evaluateToolCallPolicy(
   state: AstackState,
   toolName: string,
@@ -259,6 +277,24 @@ export function evaluateToolCallPolicy(
 ): ToolCallPolicyDecision {
   const secDecision = evaluateGitOpsDevSecOpsPolicy(toolName, input, cwd, workspaceContext);
   if (!secDecision.allowed) {
+    return secDecision;
+  }
+
+  if (toolName === "bash" || toolName === "powershell") {
+    const command = typeof input.command === "string" ? input.command : "";
+    const inPreBuild = state.phase === "frame" || state.phase === "recon" || state.phase === "design" || state.phase === "contract";
+    if (detectShellSourceMutation(command) && (state.scope === "qa" || inPreBuild)) {
+      if (state.strict) {
+        return {
+          allowed: false,
+          reason: `astack strict mode: in-place shell file mutation via "${toolName}" is blocked during scope="${state.scope}", phase="${state.phase}". Use edit/write after recording the required gate.`,
+        };
+      }
+      return {
+        allowed: true,
+        warning: `astack warning: in-place shell mutation via "${toolName}" during scope="${state.scope}", phase="${state.phase}".`,
+      };
+    }
     return secDecision;
   }
 
@@ -317,6 +353,12 @@ export function evaluateToolCallPolicy(
         reason: `astack strict mode: "${toolName}" requires a recorded Contract gate before editing.`,
       };
     }
+    if (state.scope === "full" && !state.gates.design) {
+      return {
+        allowed: false,
+        reason: `astack strict mode: "${toolName}" in "full" scope requires a recorded Design gate (including securityReview) before editing.`,
+      };
+    }
 
     return warnings.length > 0 ? { allowed: true, warning: warnings.join(" ") } : { allowed: true };
   }
@@ -367,9 +409,20 @@ function isAstackState(value: unknown): value is AstackState {
   );
 }
 
+function formatProjectCommands(commands: WorkspaceSecurityContext["commands"]): string | undefined {
+  if (!commands) return undefined;
+  const parts: string[] = [];
+  if (commands.test) parts.push(`test=\`${commands.test}\``);
+  if (commands.typecheck) parts.push(`typecheck=\`${commands.typecheck}\``);
+  if (commands.lint) parts.push(`lint=\`${commands.lint}\``);
+  if (commands.build) parts.push(`build=\`${commands.build}\``);
+  return parts.length > 0 ? parts.join(", ") : undefined;
+}
+
 export function formatAstackPromptSection(
   state: AstackState,
   workspaceContext?: WorkspaceSecurityContext,
+  sessionContext?: string,
 ): string {
   const phases = getAllowedPhases(state.scope);
   const completed = phases.filter((p) => Boolean(state.gates[p]));
@@ -383,18 +436,31 @@ export function formatAstackPromptSection(
     "3. A design pattern is an answer to a named smell or force. No smell, no pattern.",
     "4. GitOps process: keep infrastructure/CI/app changes declarative and PR-ready; prefer feature branches over direct edits on main/master; never force-push or run imperative cluster/IaC apply commands.",
     "5. DevSecOps mindset: review threat surface, least privilege, and input boundaries in Design; never hardcode or log secrets/API keys; verify with secret/diff/dependency/IaC checks in Verify.",
+    "Coding discipline: read files before editing; reuse existing helpers/types; keep diffs minimal (never fix unrelated code in the same change).",
     "",
     `Active state: scope=${state.scope}, phase=${state.phase}, mode=${modeLabel}`,
     `Phase loop for ${state.scope}: ${phases.join(" -> ")}`,
+    `Active phase objective (${state.phase}): ${PHASE_OBJECTIVES[state.phase]}`,
     `Recorded gates: ${completed.length > 0 ? completed.join(", ") : "none"}`,
   ];
 
   if (workspaceContext) {
     lines.push(`Workspace context: ${formatWorkspaceSecuritySummary(workspaceContext)}`);
+    const commandsLine = formatProjectCommands(workspaceContext.commands);
+    if (commandsLine) {
+      lines.push(`Project commands: ${commandsLine}`);
+    }
+    if (workspaceContext.instructionFiles && workspaceContext.instructionFiles.length > 0) {
+      lines.push(`Repo instructions: read ${workspaceContext.instructionFiles.join(", ")} for project conventions.`);
+    }
+  }
+
+  if (sessionContext?.trim()) {
+    lines.push(sessionContext.trim());
   }
 
   lines.push("Use the `astack` tool to record each gate artifact (including `securityReview` in Design and `securityCheckCommand`/`securityCheckResult` in Verify) and advance phases in order.");
-  lines.push("Load `/skill:gitops` for GitOps/IaC workflows or `/skill:devsecops` for security checklists when relevant.");
+  lines.push("Load `/skill:debug`, `/skill:refactor`, `/skill:review`, `/skill:gitops`, or `/skill:devsecops` when relevant.");
 
   return lines.join("\n");
 }

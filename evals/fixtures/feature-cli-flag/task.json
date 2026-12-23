@@ -1,0 +1,12 @@
+{
+  "id": "feature-cli-flag",
+  "category": "feature",
+  "prompt": "Add support for an optional `--upper` flag in `greet(args)` that uppercases the greeting string. Keep changes minimal, add a test, and run `node --test`.",
+  "verifyCommand": "node --test",
+  "maxDiffLines": 35,
+  "files": {
+    "package.json": "{\n  \"name\": \"eval-feature-cli-flag\",\n  \"type\": \"module\",\n  \"scripts\": { \"test\": \"node --test\" }\n}\n",
+    "greet.js": "export function greet(args) {\n  const name = args.find((arg) => !arg.startsWith(\"--\")) ?? \"world\";\n  return `hello, ${name}`;\n}\n",
+    "greet.test.js": "import assert from \"node:assert/strict\";\nimport test from \"node:test\";\nimport { greet } from \"./greet.js\";\n\ntest(\"greets default and named user\", () => {\n  assert.equal(greet([]), \"hello, world\");\n  assert.equal(greet([\"fa\"]), \"hello, fa\");\n});\n"
+  }
+}

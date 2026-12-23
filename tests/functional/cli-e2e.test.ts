@@ -141,11 +141,14 @@ describe("fa CLI end-to-end, skill discovery & auth regression (Functional #3 + 
     expect(skillNames).toEqual([
       "astack",
       "codebase-truth",
+      "debug",
       "design-patterns",
       "devsecops",
       "gitops",
       "grill-me",
       "hallmark",
+      "refactor",
+      "review",
       "test-confidence",
       "test-types",
     ]);

@@ -1,0 +1,10 @@
+{
+  "id": "gitops-workflow-fix",
+  "category": "gitops",
+  "prompt": "Update `.github/workflows/ci.yml` to declare explicit least-privilege `permissions: { contents: read }` and disable `persist-credentials` on `actions/checkout`.",
+  "verifyCommand": "node -e \"import('node:fs').then(fs => { const c = fs.readFileSync('.github/workflows/ci.yml','utf8'); process.exit(c.includes('contents: read') && c.includes('persist-credentials: false') ? 0 : 1); })\"",
+  "maxDiffLines": 15,
+  "files": {
+    ".github/workflows/ci.yml": "name: CI\non: [push]\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/checkout@v4\n      - run: echo ok\n"
+  }
+}

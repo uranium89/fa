@@ -1,6 +1,6 @@
 {
   "name": "@uranium89/fa",
-  "version": "0.5.1",
+  "version": "0.6.0",
   "description": "AI agent toolkit and coding agent CLI based on Pi with default astack workflow and FPT AI Factory provider",
   "type": "module",
   "engines": {
@@ -46,6 +46,8 @@
     "lint": "node scripts/lint-check.mjs",
     "test": "vitest run",
     "test:coverage": "vitest run --coverage",
+    "eval:dry": "node scripts/eval-coding.mjs --dry-run",
+    "eval:run": "node scripts/eval-coding.mjs",
     "sync:skills": "node scripts/sync-astack-skills.mjs",
     "sync:hallmark": "node scripts/sync-hallmark-skill.mjs",
     "update:pi": "pnpm up @earendil-works/pi-agent-core @earendil-works/pi-ai @earendil-works/pi-coding-agent @earendil-works/pi-tui --ignore-scripts",

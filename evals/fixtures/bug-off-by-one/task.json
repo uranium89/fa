@@ -1,0 +1,12 @@
+{
+  "id": "bug-off-by-one",
+  "category": "debugging",
+  "prompt": "Use /debug discipline: `chunk(items, size)` drops the final partial chunk when `items.length` is not divisible by `size`. Fix the root cause with a minimal change and run `node --test`.",
+  "verifyCommand": "node --test",
+  "maxDiffLines": 20,
+  "files": {
+    "package.json": "{\n  \"name\": \"eval-bug-off-by-one\",\n  \"type\": \"module\",\n  \"scripts\": { \"test\": \"node --test\" }\n}\n",
+    "chunk.js": "export function chunk(items, size) {\n  if (!Number.isInteger(size) || size <= 0) throw new RangeError(\"size must be a positive integer\");\n  const out = [];\n  for (let i = 0; i + size <= items.length; i += size) {\n    out.push(items.slice(i, i + size));\n  }\n  return out;\n}\n",
+    "chunk.test.js": "import assert from \"node:assert/strict\";\nimport test from \"node:test\";\nimport { chunk } from \"./chunk.js\";\n\ntest(\"chunks evenly divisible arrays\", () => {\n  assert.deepEqual(chunk([1, 2, 3, 4], 2), [[1, 2], [3, 4]]);\n});\n\ntest(\"preserves trailing partial chunk\", () => {\n  assert.deepEqual(chunk([1, 2, 3, 4, 5], 2), [[1, 2], [3, 4], [5]]);\n});\n"
+  }
+}

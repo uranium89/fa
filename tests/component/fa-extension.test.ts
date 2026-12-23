@@ -115,6 +115,9 @@ describe("fa extension contract & UI hooks (Component + Contract + UI/UX)", () =
     expect(mock.commands.has("gate")).toBe(true);
     expect(mock.commands.has("gitops")).toBe(true);
     expect(mock.commands.has("hallmark")).toBe(true);
+    expect(mock.commands.has("debug")).toBe(true);
+    expect(mock.commands.has("refactor")).toBe(true);
+    expect(mock.commands.has("review")).toBe(true);
     expect(mock.providers.length).toBeGreaterThanOrEqual(3);
     const registeredIds = mock.providers.map((provider) => (provider as { id?: string }).id);
     expect(registeredIds).toEqual(expect.arrayContaining(["fpt", "opencode", "opencode-go"]));
@@ -188,6 +191,19 @@ describe("fa extension contract & UI hooks (Component + Contract + UI/UX)", () =
 
     const tool = mock.tools.get("astack")!;
     const exec = (args: Record<string, unknown>) => tool.execute("call-1", args, undefined, undefined, ctx);
+    const toolResult = mock.handlers.get("tool_result")![0]!;
+    const runBash = async (command: string, text = "ok", isError = false) =>
+      toolResult(
+        {
+          type: "tool_result",
+          toolCallId: `bash-${Math.random()}`,
+          toolName: "bash",
+          input: { command },
+          content: [{ type: "text", text }],
+          isError,
+        },
+        ctx,
+      );
 
     // Validation errors
     expect(((await exec({ action: "frame" })) as { isError?: boolean }).isError).toBe(true);
@@ -199,7 +215,7 @@ describe("fa extension contract & UI hooks (Component + Contract + UI/UX)", () =
     expect(((await exec({ action: "verify" })) as { isError?: boolean }).isError).toBe(true);
     expect(((await exec({ action: "unknown_op" })) as { isError?: boolean }).isError).toBe(true);
 
-    // Full loop
+    // Full loop — unexecuted commands are rejected in strict mode
     await exec({
       action: "frame",
       scope: "full",
@@ -207,6 +223,16 @@ describe("fa extension contract & UI hooks (Component + Contract + UI/UX)", () =
       observableBehavior: "Feature works",
       unknowns: ["none"],
     });
+    expect(
+      ((await exec({
+        action: "recon",
+        claims: [{ claim: "c1", evidence: "src/a.ts:1", status: "verified" }],
+        baselineCommand: "pnpm test",
+        baselineResult: "10 passing",
+      })) as { isError?: boolean }).isError,
+    ).toBe(true);
+
+    await runBash("pnpm test", "10 passing");
     await exec({
       action: "recon",
       claims: [{ claim: "c1", evidence: "src/a.ts:1", status: "verified" }],
@@ -229,6 +255,22 @@ describe("fa extension contract & UI hooks (Component + Contract + UI/UX)", () =
       action: "build",
       stepsCompleted: ["implemented X"],
     });
+    expect(
+      ((await exec({
+        action: "verify",
+        testPlanResults: ["1 Unit: pass"],
+        fullSuiteCommand: "pnpm test",
+        fullSuiteResult: "20 passing",
+        artifactCommand: "node dist/cli.js --help",
+        artifactResult: "exit 0",
+        securityCheckCommand: "git diff --check && pnpm audit",
+        securityCheckResult: "0 secrets, 0 critical advisories",
+        diffReviewed: true,
+      })) as { isError?: boolean }).isError,
+    ).toBe(true);
+
+    await runBash("node dist/cli.js --help", "usage");
+    await runBash("git diff --check && pnpm audit", "clean");
     const verified = (await exec({
       action: "verify",
       testPlanResults: ["1 Unit: pass"],
@@ -244,6 +286,7 @@ describe("fa extension contract & UI hooks (Component + Contract + UI/UX)", () =
 
     const status = (await exec({ action: "status" })) as { content: Array<{ text: string }> };
     expect(status.content[0]?.text).toContain("verify");
+    expect(status.content[0]?.text).toContain("evidence:");
 
     // Slash commands
     await mock.commands.get("phase")!.handler("", ctx);
@@ -313,9 +356,48 @@ describe("fa extension contract & UI hooks (Component + Contract + UI/UX)", () =
       })) as { isError?: boolean }).isError,
     ).toBeUndefined();
 
-    // session_tree restoration
+    // session_tree restoration & session_compact persistence
     for (const h of mock.handlers.get("session_tree") ?? []) {
       await h({ type: "session_tree", newLeafId: null, oldLeafId: null }, ctx);
+    }
+    const entriesBeforeCompact = mock.entries.length;
+    for (const h of mock.handlers.get("session_compact") ?? []) {
+      await h({ type: "session_compact" }, ctx);
+    }
+    expect(mock.entries.length).toBeGreaterThan(entriesBeforeCompact);
+
+    // Hybrid mode warns on unverified commands instead of blocking
+    await mock.commands.get("strict")!.handler("off", ctx);
+    const hybridVerify = (await exec({
+      action: "verify",
+      fullSuiteCommand: "pnpm never-ran",
+      fullSuiteResult: "pass",
+      artifactCommand: "node dist/cli.js --version",
+      artifactResult: "0.5.1",
+      securityCheckCommand: "git diff --check",
+      securityCheckResult: "clean",
+      diffReviewed: true,
+    })) as { isError?: boolean; content: Array<{ text: string }> };
+    expect(hybridVerify.isError).toBeUndefined();
+    expect(hybridVerify.content[0]?.text).toContain("Warning:");
+
+    // tool_result redacts accidental secret output and preserves structuredContent
+    const syntheticToken = "AKIA" + "1234567890ABCDEF";
+    const redactedResult = (await runBash("printenv", `KEY=${syntheticToken}`)) as {
+      content?: Array<{ text: string }>;
+      structuredContent?: unknown;
+    };
+    expect(redactedResult?.content?.[0]?.text).not.toContain(syntheticToken);
+    expect(redactedResult?.content?.[0]?.text).toContain("[REDACTED:");
+
+    // input handler expands /debug, /refactor, and /review
+    const inputHandler = mock.handlers.get("input")![0]!;
+    for (const skill of ["debug", "refactor", "review"]) {
+      const expanded = (await inputHandler({ type: "input", text: `/${skill} target` }, ctx)) as {
+        action: string;
+        text: string;
+      };
+      expect(expanded).toEqual({ action: "transform", text: `/skill:${skill} target` });
     }
 
     // before_provider_request strips empty provider:{} for fpt only
@@ -355,7 +437,7 @@ describe("fa extension contract & UI hooks (Component + Contract + UI/UX)", () =
     expect(typeof header.setExpanded).toBe("function");
     header.setExpanded!(true);
     const expandedText = header.render(100).join("\n");
-    expect(expandedText).toContain("/grill-me, /phase, /gate, /scope, /strict");
+    expect(expandedText).toContain("/grill-me, /debug, /refactor, /review, /phase, /gate, /scope, /strict");
     expect(expandedText).toContain("to collapse startup help");
 
     header.setExpanded!(false);
