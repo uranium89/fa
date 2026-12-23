@@ -5,9 +5,10 @@ updates:
     schedule:
       interval: "weekly"
     open-pull-requests-limit: 5
-    ignore:
-      - dependency-name: "@earendil-works/pi-*" # handled by the weekly upstream update workflow
     groups:
+      pi-core:
+        patterns:
+          - "@earendil-works/pi-*"
       npm-minor-patch:
         update-types:
           - "minor"

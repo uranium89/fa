@@ -10,6 +10,7 @@ All notable changes to `fa` are documented here. The format follows [Keep a Chan
 
 ### Changed
 
+- Re-enabled weekly Dependabot updates for `@earendil-works/pi-*` in a dedicated `pi-core` group (removing the stale ignore left after dropping `.github/workflows/weekly-update.yml`).
 - Upgraded the `@earendil-works/pi-*` core packages to `^1.11.0`.
 - Removed the Weekly upstream update workflow (`.github/workflows/weekly-update.yml`); Pi core packages and bundled skills are now updated manually with `pnpm run update:pi` and `pnpm run sync:hallmark`.
 
